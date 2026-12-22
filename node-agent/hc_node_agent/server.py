@@ -1,4 +1,4 @@
-"""HTTP API served to the primary (contract: docs/architecture/02-api-contracts.md, section 3)."""
+"""HTTP API served to the primary (PUT/GET/HEAD/DELETE blobs, verify, capacity)."""
 
 from __future__ import annotations
 

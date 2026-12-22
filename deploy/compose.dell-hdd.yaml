@@ -1,5 +1,5 @@
 # Dell override: keep SeaweedFS primary copies and the upload spool on the HDD.
-# Use only after docs/operations/dell-deployment.md step 3 (option B) and with
+# Use only after README.md section 2 (option B) and with
 # the HDD mounted read-write on the host. Paths are never auto-created: if the
 # HDD is not mounted, these containers refuse to start instead of silently
 # writing to the SSD.

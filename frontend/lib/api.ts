@@ -1,4 +1,4 @@
-// Typed client for the HomeCloud backend API (docs/architecture/02-api-contracts.md §1).
+// Typed client for the HomeCloud backend API.
 // The browser always talks to the backend on the same origin under /api.
 
 export type ReplicaStatus = "pending" | "stored" | "failed" | "missing";
@@ -204,7 +204,7 @@ export const api = {
   deleteFile: (id: string) => request<void>("DELETE", `/api/files/${q(id)}`),
   search: (text: string, signal?: AbortSignal) =>
     request<FileList>("GET", `/api/search?q=${q(text)}`, { signal }),
-  /** Admin: re-queue the file's failed/missing replicas (API v1.1 §5.4). 204 or FileOut. */
+  /** Admin: re-queue the file's failed/missing replicas. 204 or FileOut. */
   replicateFile: (id: string) => request<FileOut | undefined>("POST", `/api/files/${q(id)}/replicate`),
   fileContentUrl: (id: string, inline = false) =>
     `/api/files/${q(id)}/content${inline ? "?inline=1" : ""}`,
@@ -222,7 +222,7 @@ export const api = {
 
   // Nodes
   nodes: (signal?: AbortSignal) => request<NodeList>("GET", "/api/nodes", { signal }),
-  /** Admin: revoke a node (API v1.1 §5.2). It cannot re-enrol until approved. */
+  /** Admin: revoke a node. It cannot re-enrol until approved. */
   revokeNode: (id: string) => request<void>("DELETE", `/api/nodes/${q(id)}`),
   /** Admin: re-approve a revoked node. */
   approveNode: (id: string) => request<NodeOut>("POST", `/api/nodes/${q(id)}/approve`),

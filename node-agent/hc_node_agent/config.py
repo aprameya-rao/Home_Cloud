@@ -126,7 +126,7 @@ def load_config(env: Mapping[str, str] | None = None, env_file: str | None = Non
 
     host, port = _parse_listen(get("HC_NODE_LISTEN", DEFAULT_LISTEN))
     if _is_termux(merged) and host in WILDCARD_HOSTS:
-        # Project Context 5: on a phone the agent must not listen on Wi-Fi/mobile interfaces.
+        # Safety rule: on a phone the agent must not listen on Wi-Fi/mobile interfaces.
         raise ConfigError("on Android/Termux HC_NODE_LISTEN must name the USB or loopback address "
                           "(e.g. 127.0.0.1:8700 with ADB forwarding), not a wildcard address")
 

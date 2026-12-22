@@ -36,7 +36,7 @@ type Action =
 
 type MenuAction = Extract<Action, { file: FileOut }>["kind"];
 
-/** A replica on some node failed or went missing (admins can retry, API v1.1 §5.4). */
+/** A replica on some node failed or went missing (admins can retry). */
 function hasReplicaProblem(f: FileOut): boolean {
   return (f.replicas ?? []).some((r) => r.status === "failed" || r.status === "missing");
 }
