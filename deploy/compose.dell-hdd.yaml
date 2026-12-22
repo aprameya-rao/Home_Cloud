@@ -1,0 +1,21 @@
+# Dell override: keep SeaweedFS primary copies and the upload spool on the HDD.
+# Use only after docs/operations/dell-deployment.md step 3 (option B) and with
+# the HDD mounted read-write on the host. Paths are never auto-created: if the
+# HDD is not mounted, these containers refuse to start instead of silently
+# writing to the SSD.
+#   docker compose -f deploy/compose.yaml -f deploy/compose.dell-hdd.yaml --env-file deploy/.env up -d
+services:
+  seaweedfs:
+    volumes:
+      - type: bind
+        source: ${HC_SEAWEED_HOST_DIR:?e.g. /mnt/hdd/homecloud/seaweedfs}
+        target: /data
+        bind:
+          create_host_path: false
+  backend:
+    volumes:
+      - type: bind
+        source: ${HC_UPLOAD_SPOOL_HOST_DIR:?e.g. /mnt/hdd/homecloud/spool (owned by uid 10001)}
+        target: /spool
+        bind:
+          create_host_path: false

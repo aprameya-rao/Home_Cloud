@@ -1,0 +1,49 @@
+#cloud-config
+# HomeCloud primary server (Phase 0/1 baseline). Template: render with ../render.sh.
+hostname: __HC_HOSTNAME__
+manage_etc_hosts: true
+timezone: UTC
+
+users:
+  - default                      # keep Multipass's 'ubuntu' user so `multipass shell` works
+  - name: __HC_ADMIN_USER__
+    gecos: HomeCloud admin
+    groups: [sudo]
+    shell: /bin/bash
+    lock_passwd: true
+    sudo: "ALL=(ALL) NOPASSWD:ALL"   # dev only; revisit in Phase 11
+    ssh_authorized_keys:
+      - __HC_SSH_PUBKEY__
+
+ssh_pwauth: false
+package_update: true
+package_upgrade: true
+packages:
+  - ufw
+  - avahi-daemon
+  - libnss-mdns
+  - unattended-upgrades
+  - ca-certificates
+  - curl
+  - git
+  - jq
+
+write_files:
+  - path: /etc/ssh/sshd_config.d/60-homecloud.conf
+    permissions: "0644"
+    content: |
+      PasswordAuthentication no
+      KbdInteractiveAuthentication no
+      PermitRootLogin no
+
+runcmd:
+  - [ufw, default, deny, incoming]
+  - [ufw, default, allow, outgoing]
+  # SSH from any private range: if the vmnet subnet ever changes, `multipass shell`
+  # (which uses SSH) must keep working. Rate-limited.
+  - [ufw, limit, from, 10.0.0.0/8, to, any, port, "22", proto, tcp]
+  - [ufw, limit, from, 172.16.0.0/12, to, any, port, "22", proto, tcp]
+  - [ufw, limit, from, 192.168.0.0/16, to, any, port, "22", proto, tcp]
+  - [ufw, allow, from, __HC_VM_SUBNET__, to, any, port, "80,443", proto, tcp]
+  - [ufw, --force, enable]
+  - [systemctl, restart, ssh]

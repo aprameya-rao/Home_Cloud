@@ -1,0 +1,53 @@
+.of {
+  font-size: 0.95rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+.kv {
+  display: grid;
+  grid-template-columns: auto 1fr;
+  gap: 0.55rem 0.9rem;
+  margin: 0.6rem 0 0;
+  align-items: center;
+}
+.kv dt {
+  color: var(--muted);
+  font-size: 0.9rem;
+}
+.kv dd {
+  margin: 0;
+}
+.nodeList {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 1rem;
+  grid-template-columns: repeat(auto-fill, minmax(min(100%, 260px), 1fr));
+}
+.nodeList li {
+  display: grid;
+  gap: 0.35rem;
+  min-width: 0;
+}
+.nodeHead {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  min-width: 0;
+}
+.tableScroll {
+  overflow-x: auto;
+  margin: 0 -1.1rem -1rem;
+}
+.tableScroll :global(.table) th:first-child,
+.tableScroll :global(.table) td:first-child {
+  padding-left: 1.1rem;
+}
+.nameCell {
+  max-width: 18rem;
+}
+.nameCell a {
+  display: block;
+}

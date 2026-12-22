@@ -1,0 +1,52 @@
+# HomeCloud storage node agent (Ubuntu node). Installed by install-ubuntu.sh, which
+# rewrites /srv/hc-node/data below if HC_NODE_DATA_DIR in /etc/hc-node-agent.env differs.
+[Unit]
+Description=HomeCloud storage node agent
+Wants=network-online.target
+After=network-online.target
+RequiresMountsFor=/srv/hc-node/data
+StartLimitIntervalSec=0
+
+[Service]
+Type=simple
+User=hcnode
+Group=hcnode
+Environment=PYTHONPATH=/opt/hc-node-agent
+Environment=PYTHONDONTWRITEBYTECODE=1
+Environment=HC_NODE_STATE_FILE=/var/lib/hc-node-agent/state.json
+EnvironmentFile=/etc/hc-node-agent.env
+ExecStart=/usr/bin/python3 -m hc_node_agent
+Restart=always
+RestartSec=3
+# Exit status 2 = configuration error: fix /etc/hc-node-agent.env instead of looping.
+RestartPreventExitStatus=2
+TimeoutStopSec=20
+
+StateDirectory=hc-node-agent
+StateDirectoryMode=0700
+UMask=0077
+
+# Hardening
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/srv/hc-node/data
+ProtectHome=yes
+PrivateTmp=yes
+PrivateDevices=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectKernelLogs=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+ProtectHostname=yes
+RestrictAddressFamilies=AF_INET AF_INET6 AF_UNIX AF_NETLINK
+RestrictNamespaces=yes
+RestrictRealtime=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+SystemCallArchitectures=native
+CapabilityBoundingSet=
+AmbientCapabilities=
+
+[Install]
+WantedBy=multi-user.target

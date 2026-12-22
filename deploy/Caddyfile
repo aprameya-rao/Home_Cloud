@@ -1,0 +1,30 @@
+# HomeCloud front door. HTTP only on the private network; TLS is Phase 11.
+{
+	admin off
+	auto_https off
+}
+
+:80 {
+	header {
+		X-Content-Type-Options nosniff
+		Referrer-Policy same-origin
+		X-Frame-Options SAMEORIGIN
+		-Server
+	}
+
+	handle /api/* {
+		request_body {
+			max_size 2200MB
+		}
+		reverse_proxy backend:8000 {
+			flush_interval -1
+		}
+	}
+
+	handle {
+		# Dashboard pages. Next.js needs inline scripts for hydration; everything is same-origin.
+		header Content-Security-Policy "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; media-src 'self' blob:; font-src 'self'; connect-src 'self'; frame-src 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; frame-ancestors 'self'"
+		encode zstd gzip
+		reverse_proxy frontend:3000
+	}
+}

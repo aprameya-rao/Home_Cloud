@@ -1,8 +1,8 @@
 # HomeCloud — Project Context & Development Blueprint
 
-> **Purpose:** This document is the source-of-context handoff for a CLI coding agent. Use it to understand the project goals, architecture, constraints, decisions, planned development environment, and intended roadmap before beginning implementation.
+> **Purpose:** This document is the source-of-context handoff for a CLI coding agent. Use it to understand the project goals, architecture, constraints, decisions, development environment, and roadmap before beginning implementation.
 >
-> **Status:** Planning / pre-development. The project owner has not yet authorized or started setup/implementation steps. This document is intended to transfer context to an agent that will begin development when instructed.
+> **Status (2026-12-22):** **Initial working prototype complete in the Multipass rehearsal** (Section 12). Phases 0–7 are done; Phases 8–9 are partly done. Backend, worker, node agent and dashboard are deployed on `hc-primary` with two simulated nodes. They were reviewed independently, and the review findings were fixed and re-verified (three review rounds; backend 198 + 4 tests, node agent 58, end-to-end 51 checks; see `docs/operations/review-log.md`). Next: Restic backups and monitoring (Phases 8–9), then the Dell (Phases 10 and 13, `docs/operations/dell-deployment.md`) and the phones (Phase 12). The Dell, the phones and the external HDD have still not been touched.
 
 ---
 
@@ -10,7 +10,7 @@
 
 Build a self-hosted, personal home-cloud and distributed storage/compute platform, accessible to devices on the home Wi-Fi network through a web dashboard.
 
-The project should be engineered by the owner—not just assembled as a collection of unrelated services. The custom software should provide a unified interface and management layer over the server, attached storage, and future storage nodes.
+The project should be engineered by the owner—not just assembled as a collection of unrelated services. The custom software should provide a unified interface and management layer over the server, attached storage, and storage nodes.
 
 Long-term goals:
 
@@ -18,7 +18,7 @@ Long-term goals:
 - Upload, download, browse, preview, rename, move and delete files (subject to authorization).
 - Preserve and integrate an existing external HDD without destructive changes.
 - Use the Dell laptop's internal SSD for the OS, application infrastructure, database, cache and appropriate fast storage.
-- Use two Android phones, eventually running **Ubuntu Touch instead of Android**, as attached secondary storage nodes, with possible compute contributions if feasible.
+- Use two phones as **dedicated, minimal storage appliances** attached to the Dell. The owner's goal is a lean node with no consumer bloatware, whose only job is to store data for the Dell. Running Ubuntu Touch was the original idea; the per-device strategy is in ADR-0003.
 - Support additional storage nodes later without redesigning the core system.
 - Provide node health, capacity, connectivity, monitoring, file integrity and backup/recovery visibility.
 - Eventually experiment with replication, distributed jobs, Kubernetes and additional home services.
@@ -37,6 +37,7 @@ This is more than a NAS. It is a small, extensible home infrastructure platform 
 - 512 GB internal storage (SSD assumed; verify)
 - Ubuntu Server planned
 - Central server/control plane and application host
+- Will run 24/7 on mains power: set a battery charge limit in the BIOS if one is available, to avoid battery swelling.
 
 ### Existing bulk storage
 
@@ -47,23 +48,33 @@ This is more than a NAS. It is a small, extensible home infrastructure platform 
 - Integrate non-destructively, after inspecting filesystem, mount state, permissions, and existing directory structure.
 - Initial integration may be through a controlled backend adapter for browsing/serving existing files. It is not automatically to be treated as a new SeaweedFS volume.
 
-### Secondary nodes (planned real deployment)
+### Storage-node phones (planned real deployment)
 
-**Two Android phones, 8 GB RAM and 128 GB storage each**
-- Intended to have Android replaced with **Ubuntu Touch**, subject to exact-model compatibility and port support.
-- Target is to dedicate most of their usable storage (roughly 120 GB per phone is an aspiration, not a guaranteed usable allocation) to cloud storage.
-- Phones are intended to be infrastructure nodes, not ordinary client devices.
-- USB connection to the Dell is desired.
-- Storage functionality is the primary requirement; compute is optional and must not be forced.
-- Before flashing, verify exact device models, bootloader/installation requirements, Ubuntu Touch port status, hardware support, USB connectivity, and whether persistent server services and file access can be reliably supported.
+| | Phone 1 | Phone 2 |
+|---|---|---|
+| Model | Samsung Galaxy M31 (expected SM-M315F; confirm in Settings → About) | vivo V50 (confirm exact model number) |
+| SoC | Samsung Exynos 9611 | Qualcomm Snapdragon 7 Gen 3 |
+| RAM / storage | 8 GB / 128 GB (owner-reported) | 8 GB / 128 GB (owner-reported) |
+| Bootloader | Unlockable (Samsung OEM unlock; permanently trips Knox) | **Not unlockable** by any official or reliable method |
+| Ubuntu Touch | Unofficial alpha port only; not on the official device list | **Not possible** |
+| Strategy (accepted) | Factory reset → ADB debloat → Termux + node agent; minimal ROM optional later | Factory reset → ADB debloat → Termux + node agent |
+
+Full assessment and sources: `docs/hardware/01-phone-node-compatibility.md`. Decision: `docs/decisions/ADR-0003-phone-node-os-strategy.md`.
+
+General phone-node rules:
+- Phones are infrastructure nodes, not ordinary client devices.
+- USB connection to the Dell is desired. Both USB tethering (an IP link over USB) and ADB port forwarding give an IP/TCP path, so the node protocol can be network-based (HTTP) on both simulated and real nodes.
+- Storage is the primary requirement; compute is optional and must not be forced.
+- ~120 GB per phone is an aspiration, not a guaranteed usable allocation.
+- Phones will be on charge permanently: enable a charge limit (e.g. Samsung "Protect battery") where available.
 
 ### Development / simulation host
 
-**MacBook — Apple Silicon**
-- Oracle VirtualBox installed.
-- Use VirtualBox VMs to develop and test the architecture before changing the Dell or flashing phones.
-- Confirm VirtualBox version and its Apple Silicon/ARM64 VM capabilities and network options as part of environment preparation.
-- Use ARM64-compatible Ubuntu Server images in the VMs.
+**MacBook — Apple Silicon** (command-verified 2026-12-22)
+- Apple M5, 16 GB RAM, 512 GB storage (~211 GiB free), macOS 27.2.1.
+- **Multipass 1.17.2** with the QEMU driver is the development hypervisor (ADR-0002).
+- The retired VirtualBox VMs (`Server`, `MobileNode1`, `MobileNode2`) and NAT network `hc-natnet` were **deleted on 2026-12-23** with owner approval. VirtualBox 7.2.22 is still installed but unused.
+- ARM64 Ubuntu guests only.
 
 ---
 
@@ -74,15 +85,16 @@ This is more than a NAS. It is a small, extensible home infrastructure platform 
 | Web frontend | Next.js + TypeScript | Dashboard, file manager, node/admin UI |
 | Backend/API | FastAPI (Python) | APIs, orchestration, storage coordination, node registry |
 | Database | PostgreSQL | Users, file metadata/index, node state, jobs, policies and audit metadata |
-| Object/file storage | SeaweedFS | Managed cloud files/object storage, evaluated and integrated for new managed data |
+| Object/file storage | SeaweedFS | Managed storage for new files. Its role relative to the phone nodes is an open decision (Section 14, D1). |
 | Cache/queue | Redis | Cache, transient state and later task/queue workloads as appropriate |
 | Container runtime | Docker | Run application and infrastructure services |
 | Initial deployment | Docker Compose | Development and early deployment; Kubernetes is deferred |
 | Later orchestration | Kubernetes | Experiment only after the Compose deployment and architecture are stable |
-| Secondary-node OS | Ubuntu Touch | Phone node OS, subject to device compatibility |
+| Development VMs | Multipass (QEMU driver) + cloud-init | Reproducible Ubuntu ARM64 instances on the Mac (ADR-0002) |
+| Storage-node OS | Debloated stock Android (+ Termux) on both phones; minimal Linux on the M31 as an optional experiment | Per ADR-0003 (accepted) |
 | Node abstraction | `StorageNode` interface/protocol | Hardware- and transport-independent integration |
-| Node connectivity | USB is the desired physical connection | Determine practical transport/protocol after simulated-node implementation |
-| File transfer | To be selected behind the `StorageNode` abstraction | Avoid locking backend logic to one transport |
+| Node agent | To be selected (Section 14, D3) | Must run on ARM64 Linux (VMs, a future Linux phone) **and** Android/Termux |
+| Node connectivity | USB to the Dell (USB tethering or ADB forwarding) | Behind the `StorageNode` abstraction |
 | Reverse proxy | Caddy (candidate) | Unified routing to dashboard/services |
 | Monitoring | Prometheus + Grafana (candidate) | Server/node metrics and dashboards, added when useful |
 | Backup | Restic (candidate) | Backup/recovery workflows; synchronization is not a substitute for backups |
@@ -112,11 +124,12 @@ The stack is proposed, not an instruction to install every component immediately
    - New cloud data on the HDD should use an explicitly designated directory or mount boundary, if appropriate.
    - Do not automatically ingest, move, rename, delete or reformat existing files.
 
-3. **Phone node 1 and node 2**
-   - Each contributes an explicitly designated storage area on its Ubuntu Touch installation, if supported.
-   - Target: use most available storage for storage-node data while reserving OS/system space and avoiding unsafe filling.
-   - Storage node availability is not guaranteed; implement graceful offline behavior.
-   - Replication and backup policies must account for failure and disconnected nodes.
+3. **Phone node 1 (Galaxy M31) and node 2 (vivo V50)**
+   - Each contributes an explicitly designated storage area managed by the node agent.
+   - Target: use most available storage for node data while reserving OS/system space and avoiding unsafe filling.
+   - **Data location (decided):** shared phone storage, `/sdcard/HomeCloud`, so data survives a Termux reinstall. Other apps with storage permission could read it, so **no other apps are installed on node phones** and cloud backup/sync of that folder stays off.
+   - Node availability is not guaranteed: Android may kill background processes, and phones reboot for updates. Implement graceful offline behaviour.
+   - Replication and backup policies must account for failed and disconnected nodes.
    - Do not assume that a phone's advertised capacity is entirely available to the cloud.
 
 ### Storage architecture principles
@@ -125,6 +138,7 @@ The stack is proposed, not an instruction to install every component immediately
 - Use SeaweedFS for new managed storage, after verifying the deployment model and integration.
 - Treat existing HDD files as a distinct storage source initially.
 - Create a backend storage abstraction so SeaweedFS, the HDD source, and phone nodes can be represented consistently without conflating their underlying mechanisms.
+- **Only one layer owns replication.** Either SeaweedFS replicates (phones run SeaweedFS volume servers) or HomeCloud replicates (phones run the HomeCloud node agent). Do not build both. Decide before Phase 4 (Section 14, D1).
 - A file's metadata should not imply that every storage target is always online.
 - Distinguish:
   - primary location,
@@ -157,7 +171,7 @@ The exact schema is a design task. Avoid premature schema complexity.
 
 ## 5. `StorageNode` Abstraction
 
-The backend should not directly depend on Ubuntu Touch, SSHFS, SFTP, or one specific transport. Define a node abstraction and use simulated nodes to develop and test it.
+The backend should not directly depend on Android, Ubuntu Touch, SSHFS, SFTP, ADB, or one specific transport. Define a node abstraction and use simulated nodes to develop and test it.
 
 A node abstraction should eventually support capabilities such as:
 
@@ -165,16 +179,27 @@ A node abstraction should eventually support capabilities such as:
 - Authentication / trust establishment.
 - Health check and heartbeat.
 - Reporting available storage, used storage and relevant status.
+- A **configurable capacity quota**, independent of the physical disk size.
 - Listing or identifying its managed storage area (subject to protocol design).
 - File operations: upload/write, download/read, metadata/stat, delete (authorized), and integrity verification as appropriate.
 - Graceful offline state and reconnection.
+- **Dynamic addressing.** A node registers its current address with the primary. Nothing should depend on fixed node IPs, because USB tethering and Multipass both hand out addresses by DHCP.
 - Task dispatch and status reporting only if compute is supported.
 - Node capability discovery/versioning.
 - Logs and error/status reporting.
 
+### Node agent portability
+
+The same node agent should run on:
+
+- Ubuntu ARM64 (Multipass simulated nodes, and the M31 if a Linux OS is ever adopted).
+- Android via Termux (aarch64, Bionic libc), without root.
+
+This rules out designs that assume systemd, a conventional `/etc` layout, or root access on the node. Agent start-up, supervision and wake-locks are adapter concerns, not protocol concerns.
+
 ### Security and safety requirements
 
-- Nodes must not be trusted merely because they are on the LAN.
+- Nodes must not be trusted merely because they are on the LAN or attached by USB.
 - Node communication should be authenticated; secure transport should be used where feasible.
 - Avoid arbitrary shell execution as a general-purpose API.
 - File operations must enforce path boundaries and prevent path traversal.
@@ -182,10 +207,11 @@ A node abstraction should eventually support capabilities such as:
 - Keep credentials and secrets out of source code and version control.
 - A node's storage should be confined to its dedicated managed directory.
 - Do not expose node services directly to the public internet.
+- On Android nodes, the agent should listen only on the USB/loopback interface, not on the phone's Wi-Fi.
 
 ### Simulated nodes
 
-Initially simulate the phones with separate Ubuntu Server ARM64 VMs or other appropriate VM-based nodes. They are not exact simulations of Ubuntu Touch, but they allow testing of:
+Simulate the phones with Multipass Ubuntu ARM64 instances (`hc-node1`, `hc-node2`). Each node's data area is a fixed-size loopback filesystem (default 3 GB), so capacity limits behave realistically. These instances are not exact simulations of Android or USB, but they allow testing of:
 
 - Node registration.
 - Storage capacity reporting.
@@ -197,72 +223,48 @@ Initially simulate the phones with separate Ubuntu Server ARM64 VMs or other app
 - Dashboard representation.
 - Node protocol/API.
 
-Later, replace simulated implementations with Ubuntu Touch adapters while keeping core APIs and business logic stable.
+Later, add Android/Termux adapters for the real phones while keeping core APIs and business logic stable.
 
 ---
 
-## 6. VirtualBox Development / Test Environment on Apple Silicon
+## 6. Development / Test Environment (Multipass on Apple Silicon)
 
 ### Goal
 
-Build and validate the HomeCloud platform in VMs on the MacBook before:
+Build and validate the HomeCloud platform in Multipass instances on the MacBook before:
 
 - Installing Ubuntu Server on the Dell.
-- Flashing either phone.
+- Modifying either phone.
 - Modifying or integrating the HDD beyond non-destructive inspection.
 
-### Initial topology
+### Why Multipass (ADR-0002)
 
-The owner prefers **bridged networking for the primary VM**, so the primary server can appear on the LAN and be accessed from the Mac or other devices, subject to VirtualBox/host network compatibility.
+- Multipass is purpose-built for Ubuntu and uses ARM64 cloud images. It checks image hashes itself, so there is no manual ISO download or verification.
+- Instances are defined by **cloud-init** files committed to the repo, so the environment is reproducible with a few commands.
+- The Mac can reach every instance directly by IP. No port forwarding is needed, unlike the VirtualBox NAT Network.
+- Multipass has built-in snapshots (`multipass snapshot` / `restore`).
+- Oracle does not support VirtualBox 7.2 on macOS 27, and Multipass 1.17 has deprecated its own VirtualBox driver.
 
-The simulated storage nodes should be connected to the primary server through a network arrangement that approximates their eventual relationship as attached nodes. The eventual real connection is USB, but VM networking is a functional simulation, not an exact USB simulation.
-
-Investigate and select a workable VirtualBox network configuration on Apple Silicon. Do not assume every VirtualBox networking mode or bridged adapter is supported or behaves identically on the current macOS/VirtualBox version.
-
-### Proposed VM roles
-
-**VM 1 — HomeCloud primary server**
-- ARM64 Ubuntu Server.
-- Hosts the application and core services.
-- Primary network interface: bridged if supported and workable, as the owner prefers.
-- Access dashboard from Mac host and LAN clients as network configuration permits.
-
-**VM 2 — Simulated storage node 1**
-- ARM64 Linux VM, initially Ubuntu Server for convenience.
-- Dedicated node storage directory/virtual disk.
-- Runs node agent/protocol implementation.
-- Connects to primary through a suitable VM network.
-
-**VM 3 — Simulated storage node 2**
-- Similar to VM 2.
-- Independent storage directory/virtual disk.
-- Used for replication and failure/recovery testing.
-
-### Networking goals
-
-- Primary server has a reachable IP on the test network/LAN if bridged mode is viable.
-- Nodes can communicate with primary and, where necessary, with one another.
-- Mac host can access dashboard.
-- Test node reachability, IP assignment, routing and firewall behavior.
-- Document actual IPs and topology once configured; do not hardcode illustrative IPs in project docs/config without confirming the environment.
-- A USB connection to the real phones is not simulated faithfully by ordinary VM networking. Keep the node transport abstraction independent of the transport so that later USB-related work does not require rewriting the system.
-
-### Initial network diagram (logical, not final configuration)
+### Topology (planned; validate in Phase 0)
 
 ```text
-                       MacBook (Apple Silicon)
-                      Oracle VirtualBox / VMs
-                                |
-                     Virtual network / LAN
-                                |
-             +------------------+------------------+
-             |                  |                  |
-      VM 1: HomeCloud      VM 2: Node 1      VM 3: Node 2
-      Primary server        Simulated node     Simulated node
-      Next.js/API/DB/FS     Storage/agent      Storage/agent
+                    MacBook (Apple Silicon, macOS 27.2.1)
+                    Multipass 1.17.2, QEMU driver
+                                 |
+               macOS vmnet shared network (default 192.168.64.0/24)
+               Mac = gateway (.1); NAT to internet; not reachable from LAN
+                                 |
+             +-------------------+-------------------+
+             |                   |                   |
+       hc-primary            hc-node1            hc-node2
+       2 vCPU / 4 GB         1 vCPU / 1.5 GB     1 vCPU / 1.5 GB
+       64 GB disk            16 GB disk          16 GB disk
+                             + 3 GB loop data    + 3 GB loop data
 ```
 
-Confirm the exact network topology, VirtualBox capabilities, interface settings, addresses and routing before proceeding.
+- Addresses come from macOS DHCP and are normally stable across restarts, but they are not guaranteed. Record actual addresses after launch, and design the software for dynamic node addresses.
+- LAN access (bridging to Wi-Fi `en0`) is deferred to Phase 13, as before. Multipass supports `--network en0`, which can be tried as an optional experiment.
+- Details: `docs/environment/03-network-topology.md` and `docs/environment/06-multipass-setup-and-verification.md`.
 
 ---
 
@@ -326,7 +328,7 @@ Do not make Redis a source of truth for persistent metadata.
 
 ### SeaweedFS
 
-Evaluate and deploy for new managed cloud data. Understand its components, volume placement, metadata, replication, persistence, health, and backup requirements before production use. Avoid treating SeaweedFS as automatically covering the existing HDD's data or as a backup solution.
+Evaluate and deploy for new managed cloud data. Understand its components, volume placement, metadata, replication, persistence, health, and backup requirements before production use. Avoid treating SeaweedFS as automatically covering the existing HDD's data or as a backup solution. Resolve D1 (Section 14) before Phase 4.
 
 ---
 
@@ -334,104 +336,110 @@ Evaluate and deploy for new managed cloud data. Understand its components, volum
 
 Plan for these from the beginning; implement incrementally:
 
-- Authentication and authorization.
+- Authentication and authorization (basic login from Phase 3; reviewed in Phase 11).
 - Password/session handling and secure defaults.
 - Input validation.
 - Path traversal protection.
 - API rate limiting where appropriate.
 - Secrets management (environment files outside Git initially, stronger practices later).
-- Firewall configuration.
+- Firewall configuration. **Docker-published ports bypass UFW**: publish only through the reverse proxy, or bind container ports to `127.0.0.1`.
 - LAN-only initial access.
 - No internet exposure/port-forwarding by default.
 - Node authentication.
 - Audit logs for sensitive operations.
 - File integrity checks.
-- Backup/restore strategy.
+- Backup/restore strategy (Restic, from Phase 8).
 - Graceful handling of node disconnects.
 - Database backups.
 - Container restart/health checks.
 - Server updates.
 - Storage health checks.
 - Restore testing.
-- Power/thermal considerations for the eventual laptop and phone nodes.
+- Power/thermal considerations for the always-on laptop and phones (charge limits, ventilation).
+- Phone security updates. The M31 no longer receives major Android updates. Keep the phones off the internet where possible and reachable only from the Dell.
 
 ---
 
 ## 9. Roadmap
 
-Do not implement every service/features at once. Each phase should have a working, testable outcome.
+Do not implement every service/feature at once. Each phase should have a working, testable outcome.
 
-### Phase 0 — Environment and architecture validation
-- Check Mac, macOS and VirtualBox versions/capabilities.
-- Verify ARM64 VM support and Ubuntu Server image selection.
-- Establish the VM network topology, with bridged primary VM if workable.
-- Define simulated node connectivity.
-- Document test IPs and network behavior.
-- Create VM(s) without touching the real Dell or phones.
+### Phase 0 — Environment and architecture validation ✅ *(2026-12-22)*
+- ✅ Host inventory (Mac, macOS, hypervisors) — `docs/environment/01-host-inventory.md`.
+- ✅ VirtualBox NAT Network baseline built and validated (2026-11-25); retired in favour of Multipass (ADR-0002).
+- ✅ Phone-node feasibility research — `docs/hardware/01-phone-node-compatibility.md`.
+- ✅ Phone OS strategy decided (ADR-0003). ⏳ Exact phone model numbers from the owner.
+- ✅ Multipass probe validated (subnet `192.168.252.0/24`).
+- ✅ `hc-primary`, `hc-node1`, `hc-node2` launched from cloud-init; network, SSH, restart persistence validated.
+- ✅ `phase0-baseline` snapshots taken; restore tested.
+- ✅ Addresses recorded (`docs/environment/03-network-topology.md`).
+- Checklist: `docs/environment/05-phase-0-validation.md`.
 
-### Phase 1 — Primary server VM
-- Install/configure Ubuntu Server ARM64.
-- Network configuration.
-- SSH.
-- Basic firewall.
-- Updates.
-- Docker and Compose.
-- Confirm host access.
+### Phase 1 — Primary server baseline ✅
+- SSH hardening (key-only for `hcadmin`).
+- UFW (cloud-init enables a baseline; review it).
+- Unattended security updates.
+- Docker Engine and the Compose plugin; confirm Docker's interaction with UFW.
+- Snapshot `phase1-baseline`.
 
-### Phase 2 — Minimal application skeleton
+### Phase 2 — Minimal application skeleton ✅
 - Next.js/TypeScript frontend.
 - FastAPI backend.
 - Health endpoints.
-- Local development workflow.
+- Local development workflow (where code lives and how it gets into the VM).
 - API documentation.
 - Compose deployment.
-- Basic dashboard.
+- Basic dashboard reachable from the Mac.
 
-### Phase 3 — Database
+### Phase 3 — Database and basic authentication ✅ *(DB backups: `deploy/scripts/backup-db.sh`)*
 - PostgreSQL integration.
 - Initial migrations and schema.
+- **Basic authentication** (single owner account and sessions) before any file upload exists. Decide D4 first.
 - Metadata/API tests.
 - Database backup plan.
 
-### Phase 4 — Storage integration
+### Phase 4 — Storage integration ✅
+- ✅ D1 resolved → ADR-0004.
 - SeaweedFS evaluation and deployment.
 - Storage adapter and API.
 - Upload/download.
 - File metadata and integrity.
 - Persistence and restart tests.
 
-### Phase 5 — `StorageNode` contract
+### Phase 5 — `StorageNode` contract ✅
+- ✅ D3 resolved → ADR-0005 (stdlib Python agent).
 - Define node interface, protocol, identity and capabilities.
-- Implement simulated node adapter.
-- Registration, heartbeat, capacity and status.
+- Implement the simulated node adapter.
+- Registration (including dynamic address), heartbeat, capacity quota and status.
 - Node storage boundaries.
 - Authentication and safe file operations.
 
-### Phase 6 — Simulated multi-node testing
-- Deploy VM 2 and VM 3.
-- Integrate both with primary.
+### Phase 6 — Simulated multi-node testing ✅
+- Launch/attach `hc-node1` and `hc-node2`.
+- Integrate both with the primary.
 - Upload/download to node storage.
-- Offline-node behavior.
+- Offline-node behaviour (`multipass stop hc-node2`).
 - Node recovery.
-- Capacity tracking.
+- Capacity tracking against the 3 GB loop filesystems.
 
-### Phase 7 — File management dashboard
+### Phase 7 — File management dashboard ✅
 - Browse files and storage resources.
 - Upload/download.
 - Basic file operations.
 - Node/storage status.
 - Error handling.
 
-### Phase 8 — Replication and resilience
-- Explicit replication policy.
+### Phase 8 — Replication, resilience and backup ◐ *(replication, verification, repair, deletion safety done; Restic not yet)*
+- Explicit replication policy (in the layer chosen by D1).
 - Replication to nodes.
 - Integrity verification.
 - Failure simulation.
 - Recovery and restore.
 - Deletion safety.
 - No implicit destructive sync.
+- Restic backups of PostgreSQL and managed data, plus a restore test.
 
-### Phase 9 — Monitoring and operational UX
+### Phase 9 — Monitoring and operational UX ◐ *(node health/capacity in dashboard; no metrics/alerts yet)*
 - Metrics.
 - Logs.
 - Node health.
@@ -455,20 +463,21 @@ Do not implement every service/features at once. Each phase should have a workin
 - Vulnerability and threat review.
 - Recovery tests.
 
-### Phase 12 — Ubuntu Touch feasibility and integration
-- Confirm phone models and supported Ubuntu Touch ports.
-- Review installation/flash instructions and risks.
-- Back up phone data.
-- Verify storage, SSH/service support and USB connection.
-- Build a real node adapter.
+### Phase 12 — Phone node integration
+- Follow ADR-0003 as accepted.
+- Back up personal data on both phones first.
+- Factory-reset both phones (owner decision). A reset brings back vendor apps, so then debloat via ADB (reversible, no unlock).
+- Install nothing on the phones except the node stack.
+- Install Termux (from F-Droid or GitHub, not the Play Store build), the node agent, Termux:Boot, and set battery-optimisation exemptions.
+- Validate USB transport (USB tethering or ADB forwarding) from the Dell.
+- Build the Android node adapter.
 - Integrate one phone first, then the second.
-- Avoid flashing until compatibility and recovery requirements are understood.
 
 ### Phase 13 — Real deployment
 - Install Ubuntu Server on Dell.
 - Reproduce tested deployment.
 - Integrate HDD non-destructively.
-- Configure LAN access.
+- Configure LAN access (first LAN validation; Phase 0–12 environments are Mac-only).
 - Deploy and verify.
 - Bring in phone nodes only after primary is stable.
 
@@ -485,44 +494,42 @@ Do not implement every service/features at once. Each phase should have a workin
 - Local AI workloads.
 - Remote access through a secure solution, only after LAN operation is stable.
 - Additional home services as separate, optional modules.
+- A Linux OS on the M31 (unofficial Ubuntu Touch, or a postmarketOS port) as a learning experiment.
 
 ---
 
 ## 10. Development Rules for the CLI Agent
 
 1. **Read this document fully before taking action.**
-2. The project is still at planning/pre-development stage. Do not assume any VM, phone, Dell server, HDD or application has been configured.
-3. Do not flash phones, install on the Dell, repartition/format disks, or modify the existing HDD without explicit owner authorization.
-4. The Mac VM environment is the first implementation/test environment.
-5. Confirm the current Apple Silicon/VirtualBox capabilities and supported networking before prescribing or executing VM configuration.
-6. Use ARM64-compatible OS images for VMs on Apple Silicon.
+2. Check the status line at the top and `docs/environment/05-phase-0-validation.md` for what exists. Do not assume anything beyond what those record. Verify with commands.
+3. Do not flash, unlock or debloat phones, install on the Dell, repartition/format disks, or modify the existing HDD without explicit owner authorization.
+4. The Mac's Multipass environment is the implementation/test environment.
+5. The VirtualBox environment was deleted (2026-12-23). Do not run other hypervisors' VMs and Multipass instances at the same time.
+6. Use ARM64 Ubuntu images only.
 7. Prefer Docker Compose initially; Kubernetes is deferred.
-8. Keep node/storage interfaces hardware- and transport-independent.
-9. Develop simulated storage nodes before Ubuntu Touch integration.
+8. Keep node/storage interfaces hardware- and transport-independent. The node agent must remain runnable in Termux.
+9. Develop simulated storage nodes before real phone integration.
 10. The existing HDD contains data. Preserve it.
-11. Treat the phone storage target of ~120 GB per phone as an aspiration subject to actual available space, OS requirements and device support.
-12. Do not assume Ubuntu Touch can provide a conventional server environment on every device; verify ports and hardware support.
-13. Keep secrets out of Git.
+11. Treat the phone storage target of ~120 GB per phone as an aspiration subject to actual available space.
+12. Do not assume a phone can run a conventional Linux server environment. See ADR-0003.
+13. Keep secrets out of Git, including SSH private keys and rendered cloud-init files.
 14. Implement security boundaries and path validation, especially around file operations and node access.
 15. Build in small phases. Before each phase, state the objective, files/services to be changed, commands, expected result and rollback/safety considerations.
 16. Do not silently perform destructive operations. Explain and obtain confirmation before any destructive action.
 17. Avoid unnecessary services and premature complexity. Keep the design extensible but the first working system minimal.
-18. Document architecture, decisions, configuration, test results and outstanding issues as development progresses.
+18. Document architecture, decisions (as ADRs), configuration, test results and outstanding issues as development progresses. Keep this document's status line current.
 
 ---
 
 ## 11. Immediate Next Steps
 
-When development is authorized, start with **Phase 0**:
+1. Owner provides the exact phone model numbers (Settings → About phone); record them in `docs/hardware/01-phone-node-compatibility.md`.
+2. Run the Multipass probe test (`docs/environment/06-multipass-setup-and-verification.md`, step 1).
+3. Render cloud-init and launch `hc-primary`; then launch `hc-node1` and `hc-node2`.
+4. Complete the Phase 0 checklist and take `phase0-baseline` snapshots.
+5. ~~Delete the retired VirtualBox VMs~~ Done 2026-12-23.
 
-1. Inspect current Mac/macOS and VirtualBox versions and supported ARM64 VM/network features.
-2. Determine a workable bridged networking setup for the primary VM and a network for simulated nodes.
-3. Define the VM topology and address plan (based on actual network information, not assumed values).
-4. Select a compatible ARM64 Ubuntu Server image.
-5. Create the primary server VM and test host/LAN access.
-6. Create the simulated storage nodes only when the primary networking foundation is understood.
-
-**Do not begin by flashing the phones or modifying the real Dell/HDD.**
+**Do not begin by flashing or debloating the phones or modifying the real Dell/HDD.**
 
 ---
 
@@ -530,15 +537,39 @@ When development is authorized, start with **Phase 0**:
 
 The first meaningful prototype is complete when:
 
-- The primary Ubuntu Server VM runs on the Mac's VirtualBox environment.
+- The `hc-primary` Multipass instance runs on the Mac.
 - The Mac can reach the HomeCloud dashboard.
 - Next.js and FastAPI are running.
 - PostgreSQL persists metadata.
-- SeaweedFS is deployed and its storage behavior is understood.
+- Login is required to access files.
+- SeaweedFS is deployed and its storage behaviour is understood.
 - At least two simulated nodes can register with the primary.
 - Node health and capacity are visible.
 - A file can be stored and retrieved through the system.
 - The system can handle a simulated node going offline without crashing.
 - The architecture and operational instructions are documented.
 
-The project owner can then move toward actual Dell deployment and Ubuntu Touch integration with a tested software foundation.
+The project owner can then move toward actual Dell deployment and phone-node integration with a tested software foundation.
+
+---
+
+## 13. Decision Log
+
+| ADR | Title | Status |
+|---|---|---|
+| [ADR-0001](docs/decisions/ADR-0001-development-network-topology.md) | VirtualBox development network topology (NAT Network) | Superseded by ADR-0002 |
+| [ADR-0002](docs/decisions/ADR-0002-multipass-development-environment.md) | Move the development environment to Multipass | Accepted |
+| [ADR-0003](docs/decisions/ADR-0003-phone-node-os-strategy.md) | Phone node OS strategy (Galaxy M31, vivo V50) | Accepted (model numbers pending) |
+| [ADR-0004](docs/decisions/ADR-0004-storage-roles-and-replication.md) | Storage roles and replication ownership | Accepted |
+| [ADR-0005](docs/decisions/ADR-0005-prototype-application-architecture.md) | Prototype application architecture (services, auth, node agent) | Accepted |
+
+---
+
+## 14. Open Decisions
+
+| ID | Decision | Needed before | Notes |
+|---|---|---|---|
+| D1 | ~~SeaweedFS vs. `StorageNode` responsibilities~~ **Decided: ADR-0004.** Option (a): phones run SeaweedFS volume servers and SeaweedFS replicates. Option (b): SeaweedFS stays on the Dell and HomeCloud's node agent and replication manage the phones. | Phase 4 | Only one layer may own replication. Option (a) is harder on Android/Termux; option (b) means writing replication yourself. |
+| D2 | ~~Phone OS strategy~~ | — | **Decided 2026-12-22** (ADR-0003): debloated stock Android + Termux; shared storage; factory reset first. |
+| D3 | ~~Node agent language/runtime~~ **Decided: ADR-0005 (stdlib Python).** | Phase 5 | Must run on Ubuntu ARM64 and in Termux. Python (available in Termux) or Go (a single static binary) are natural candidates. |
+| D4 | ~~Authentication model~~ **Decided: ADR-0005 (local accounts, server-side sessions).** | Phase 3 | Start with a single local owner account. |

@@ -1,0 +1,152 @@
+.dropArea {
+  position: relative;
+  min-height: 60vh;
+}
+.dropOverlay {
+  position: absolute;
+  inset: -0.5rem;
+  z-index: 10;
+  display: grid;
+  place-content: center;
+  justify-items: center;
+  gap: 0.6rem;
+  border: 2px dashed var(--accent);
+  border-radius: var(--radius);
+  background: color-mix(in srgb, var(--accent-soft) 88%, transparent);
+  color: var(--accent);
+  font-weight: 600;
+  pointer-events: none;
+}
+
+.search {
+  position: relative;
+  width: min(100%, 16rem);
+}
+.search input {
+  padding-left: 2rem;
+}
+.searchIcon {
+  position: absolute;
+  left: 0.6rem;
+  top: 50%;
+  transform: translateY(-50%);
+  color: var(--muted);
+  pointer-events: none;
+}
+
+.subHeader {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.75rem;
+  min-height: 2rem;
+}
+
+.emptyDrop {
+  border-style: dashed;
+  box-shadow: none;
+}
+
+.name {
+  max-width: 0; /* let the name column shrink and truncate */
+  width: 55%;
+}
+.nameLink,
+.nameButton {
+  display: flex;
+  align-items: center;
+  gap: 0.55rem;
+  min-width: 0;
+  max-width: 100%;
+  color: var(--text);
+  font-weight: 500;
+}
+.nameButton {
+  padding: 0;
+  border: none;
+  background: none;
+  font: inherit;
+  font-weight: 500;
+  text-align: left;
+  cursor: pointer;
+}
+.nameButton:hover span,
+.nameLink:hover span {
+  text-decoration: underline;
+}
+.nameLink:hover {
+  text-decoration: none;
+}
+.folderIcon {
+  flex: none;
+  color: var(--accent);
+}
+.fileIcon {
+  flex: none;
+  color: var(--muted);
+}
+.mobileMeta {
+  display: none;
+  padding-left: 1.6rem;
+}
+
+.rowActions {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.15rem;
+}
+.menu {
+  position: relative;
+}
+.menu summary {
+  list-style: none;
+}
+.menu summary::-webkit-details-marker {
+  display: none;
+}
+.menuList {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 4px);
+  z-index: 15;
+  display: grid;
+  min-width: 10rem;
+  padding: 0.3rem;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.18);
+}
+.menuList button {
+  padding: 0.5rem 0.7rem;
+  border: none;
+  border-radius: 4px;
+  background: none;
+  color: var(--text);
+  font: inherit;
+  font-size: 0.9rem;
+  text-align: left;
+  cursor: pointer;
+}
+.menuList button:hover,
+.menuList button:focus-visible {
+  background: var(--surface-2);
+}
+.menuList .danger {
+  color: var(--danger);
+}
+
+@media (max-width: 640px) {
+  .mobileMeta {
+    display: block;
+  }
+  .name {
+    width: auto;
+  }
+  .search {
+    width: 100%;
+    order: -1;
+  }
+}

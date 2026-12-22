@@ -1,0 +1,159 @@
+# HomeCloud — Docker Compose deployment (Multipass hc-primary and, later, the Dell).
+# Usage (on the server): docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
+# Dell with managed data on the HDD: add  -f deploy/compose.dell-hdd.yaml
+#
+# Safety:
+# - Only Caddy publishes a port. Everything else is internal.
+# - Networks: `edge` (caddy, frontend, backend), `internal` (backend, worker, postgres,
+#   seaweedfs; no outside access) and `nodes` (backend, worker -> storage nodes).
+#   The frontend cannot reach Postgres or SeaweedFS.
+# - The existing-HDD bind is read-only and is NEVER auto-created
+#   (create_host_path: false): if the path is missing, the backend refuses to start
+#   instead of serving an empty directory.
+# - NEVER run `docker compose down -v`: it deletes the named volumes that hold
+#   the database and every primary copy.
+name: homecloud
+
+x-hardening: &hardening
+  security_opt:
+    - no-new-privileges:true
+
+services:
+  caddy:
+    <<: *hardening
+    image: caddy@sha256:ba5419d52b77fc3e52d78418342ed27f009d9d36dbae790d12a5dfbbde1b4ab7  # caddy:2, tested 2026-12-22
+    restart: unless-stopped
+    cap_drop: [ALL]
+    cap_add: [NET_BIND_SERVICE]
+    ports:
+      - "${HC_HTTP_BIND:-0.0.0.0}:80:80"
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    networks: [edge]
+    depends_on:
+      backend:
+        condition: service_healthy
+      frontend:
+        condition: service_started
+
+  frontend:
+    <<: *hardening
+    build: ../frontend
+    image: homecloud/frontend:dev
+    restart: unless-stopped
+    cap_drop: [ALL]
+    environment:
+      HOSTNAME: 0.0.0.0
+      PORT: "3000"
+    networks: [edge]
+
+  backend:
+    <<: *hardening
+    build: ../backend
+    image: homecloud/backend:dev
+    restart: unless-stopped
+    cap_drop: [ALL]
+    env_file:
+      - path: .env
+      - path: tuning.env
+        required: false
+    environment:
+      HC_DATABASE_URL: postgresql+psycopg://homecloud:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/homecloud
+      HC_SEAWEED_FILER_URL: http://seaweedfs:8888
+      HC_HDD_PATH: /hdd
+      HC_UPLOAD_TMP_DIR: /spool
+    volumes:
+      - type: bind
+        source: ${HC_HDD_HOST_PATH:?set in .env}
+        target: /hdd
+        read_only: true
+        bind:
+          create_host_path: false
+          propagation: rslave
+      - ${HC_UPLOAD_SPOOL:-upload_spool}:/spool
+    networks: [edge, internal, nodes]
+    depends_on:
+      postgres:
+        condition: service_healthy
+      seaweedfs:
+        condition: service_started
+    healthcheck:
+      test: ["CMD", "python", "-m", "app.healthcheck"]
+      interval: 10s
+      timeout: 5s
+      retries: 12
+      start_period: 30s
+
+  worker:
+    <<: *hardening
+    image: homecloud/backend:dev
+    pull_policy: never
+    restart: unless-stopped
+    cap_drop: [ALL]
+    command: ["python", "-m", "app.worker"]
+    # Only what the worker needs: no admin password, no HDD mount.
+    # Non-secret tunables (timeouts, intervals) shared with the backend: deploy/tuning.env (optional).
+    env_file:
+      - path: tuning.env
+        required: false
+    environment:
+      HC_DATABASE_URL: postgresql+psycopg://homecloud:${POSTGRES_PASSWORD:?set in .env}@postgres:5432/homecloud
+      HC_SEAWEED_FILER_URL: http://seaweedfs:8888
+      HC_NODE_ENROLL_TOKEN: ${HC_NODE_ENROLL_TOKEN:?set in .env}
+      HC_REPLICATION_TARGET: ${HC_REPLICATION_TARGET:-1}
+      HC_NODE_ALLOWED_NETWORKS: ${HC_NODE_ALLOWED_NETWORKS:-}
+      HC_LOG_LEVEL: ${HC_LOG_LEVEL:-INFO}
+      HC_HDD_PATH: ""
+    networks: [internal, nodes]
+    depends_on:
+      backend:
+        condition: service_healthy
+
+  postgres:
+    <<: *hardening
+    image: postgres@sha256:1b1eb5b6a5814539681da4115da7c68dba070af277f94e0a771b05d3b2ff4b3a  # postgres:17, tested 2026-12-22
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: homecloud
+      POSTGRES_DB: homecloud
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set in .env}
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    networks: [internal]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U homecloud -d homecloud"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+
+  seaweedfs:
+    <<: *hardening
+    image: ${HC_SEAWEED_IMAGE:-chrislusf/seaweedfs@sha256:99e4fa17c0e5e449e75faa67957a6216b4c342f9c5ab868474c25d5f028c3aef}
+    restart: unless-stopped
+    command:
+      - server
+      - -dir=/data
+      - -filer
+      - -ip=seaweedfs
+      - -ip.bind=0.0.0.0
+      - -master.volumeSizeLimitMB=${HC_SEAWEED_VOLUME_MB:-1024}
+      - -volume.max=0
+      - -volume.minFreeSpace=${HC_SEAWEED_MIN_FREE_PERCENT:-5}
+    volumes:
+      - seaweed_data:/data
+    networks: [internal]
+
+networks:
+  edge:              # caddy <-> frontend/backend
+  internal:          # backend/worker <-> postgres/seaweedfs; no outside access
+    internal: true
+  nodes:             # backend/worker -> storage nodes outside Docker (LAN/USB)
+
+volumes:
+  caddy_data:
+  caddy_config:
+  upload_spool:
+  postgres_data:
+  seaweed_data:
