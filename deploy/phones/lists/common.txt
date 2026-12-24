@@ -47,5 +47,10 @@ com.byjus.thelearningapp                      # BYJU'S
 in.zestmoney.android.zestlife                 # ZestMoney
 com.google.android.projection.gearhead        # Android Auto
 com.google.ar.core                            # Google Play Services for AR
+com.google.android.apps.docs.editors.docs    # Google Docs
+com.google.android.apps.docs.editors.sheets  # Google Sheets
+com.google.android.apps.docs.editors.slides  # Google Slides
+com.google.android.apps.bard                  # Gemini
+com.microsoft.appmanager                      # Link to Windows
 # Kept on purpose: com.android.chrome / com.google.android.webview (web views),
 # com.google.android.apps.messaging (SMS), Play Store and Play services.

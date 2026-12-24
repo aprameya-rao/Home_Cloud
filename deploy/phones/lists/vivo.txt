@@ -1,6 +1,8 @@
 # vivo (Funtouch OS, vivo V25 5G V2202). Deliberately short: vivo package names vary by
 # region and version. Run `save-packages` and review the full list before adding more.
-# Never remove com.iqoo.secure (iManager: background/auto-start permissions).
+# Never remove iManager (com.iqoo.secure, or com.vivo.imanager on Funtouch 15: background and
+# auto-start permissions), the power managers (com.vivo.abe, com.vivo.pem, com.vivo.sps, com.vivo.epm,
+# com.bbk.SuperPowerSave), the launchers, com.bbk.account, com.vivo.daemonService or com.bbk.updater.
 com.vivo.browser                              # vivo Browser
 com.vivo.appstore                             # V-Appstore
 com.vivo.space                                # vivo community
@@ -8,3 +10,13 @@ com.vivo.easyshare                            # EasyShare
 com.vivo.Tips                                 # Tips
 com.vivo.hiboard                              # Jovi Home (-1 screen feed)
 com.android.bbkmusic                          # i Music
+com.vivo.apprecommend                         # app recommendations (ads)
+com.vivo.magazine                             # lock screen magazine (ads)
+com.vivo.website                              # vivo.com shortcut
+com.vivo.game                                 # vivo Game Center
+com.vivo.gamecube                             # Game Cube
+com.yozo.vivo.office                          # Yozo Office
+com.vivo.unionpay                             # vivo Wallet / UnionPay
+com.vivo.tws.vivotws                          # vivo TWS earbuds app
+com.bbk.cloud                                 # vivo Cloud
+com.android.browser                           # second vivo browser (Chrome and WebView stay)
