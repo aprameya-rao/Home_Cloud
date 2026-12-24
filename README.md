@@ -86,10 +86,13 @@ Notes:
    ```bash
    sudo apt update && sudo apt full-upgrade -y
    sudo apt install -y ufw avahi-daemon libnss-mdns unattended-upgrades
-   printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' | sudo tee /etc/ssh/sshd_config.d/60-homecloud.conf
-   sudo systemctl restart ssh
-   # Firewall: your LAN subnet (see `ip -4 a`). && = never enable if the allow rule failed.
-   sudo ufw default deny incoming && sudo ufw allow from <LAN-SUBNET> to any port 22,80,443 proto tcp && sudo ufw --force enable
+   # Optional: key-only SSH (after `ssh-copy-id` works). Name it 10-…: sshd uses the FIRST value it
+   # reads, and the installer's 50-cloud-init.conf may allow passwords.
+   #   printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' | sudo tee /etc/ssh/sshd_config.d/10-homecloud.conf
+   #   sudo sshd -t && sudo systemctl restart ssh
+   # Firewall: your LAN subnet (see `ip -4 a`). Add the rule, check it, then enable.
+   sudo ufw default deny incoming && sudo ufw allow from <LAN-SUBNET> to any port 22,80,443 proto tcp
+   sudo ufw show added && sudo ufw --force enable
    # Keep running with the lid closed
    sudo sed -i 's/^#\?HandleLidSwitch=.*/HandleLidSwitch=ignore/; s/^#\?HandleLidSwitchExternalPower=.*/HandleLidSwitchExternalPower=ignore/' /etc/systemd/logind.conf
    sudo systemctl restart systemd-logind
