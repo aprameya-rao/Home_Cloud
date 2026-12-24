@@ -3,8 +3,8 @@
 # Install: mkdir -p ~/.termux/boot && cp start-hc-node-agent.sh ~/.termux/boot/ && chmod 700 ~/.termux/boot/start-hc-node-agent.sh
 # It can also be run by hand from a Termux session; a second copy exits if the agent is already running.
 #
-# On the phone the agent must listen only on loopback (ADB forwarding) or the USB-tethering
-# address, never on a wildcard address (it would be reachable over Wi-Fi/mobile data).
+# On the phone the agent must listen only on loopback (reached through the Dell's ADB bridge),
+# never on a wildcard address (it would be reachable over Wi-Fi/mobile data).
 # HC_NODE_LISTEN is taken from the env file; if it is missing there, 127.0.0.1:8700 is used.
 set -u
 
@@ -71,7 +71,7 @@ fi
 case $listen in
     0.0.0.0:* | :* | \[::\]:*)
         echo "refusing to start: HC_NODE_LISTEN=$listen would expose the agent on every interface." >&2
-        echo "Set HC_NODE_LISTEN=127.0.0.1:8700 (ADB forwarding) or <usb-tether-ip>:8700 in $ENV_FILE." >&2
+        echo "Set HC_NODE_LISTEN=127.0.0.1:8700 (ADB bridge) in $ENV_FILE." >&2
         exit 1
         ;;
 esac

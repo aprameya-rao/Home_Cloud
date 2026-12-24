@@ -149,7 +149,14 @@ networks:
   edge:              # caddy <-> frontend/backend
   internal:          # backend/worker <-> postgres/seaweedfs; no outside access
     internal: true
-  nodes:             # backend/worker -> storage nodes outside Docker (LAN/USB)
+  nodes:             # backend/worker -> storage nodes outside Docker (LAN, or phones via the ADB bridge)
+    driver_opts:
+      com.docker.network.bridge.name: hc-nodes      # UFW rule for the ADB bridge refers to this name
+    ipam:
+      config:
+        # Fixed so the gateway (the host, where the ADB bridge relays listen) never changes.
+        - subnet: ${HC_NODES_SUBNET:-172.31.250.0/24}
+          gateway: ${HC_NODES_GATEWAY:-172.31.250.1}
 
 volumes:
   caddy_data:

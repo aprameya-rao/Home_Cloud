@@ -21,7 +21,7 @@ A self-hosted home cloud. A Linux server (a Dell laptop running Ubuntu Server) h
 | `backend/` | FastAPI API and replication worker (Python 3.13, uv, SQLAlchemy, Alembic) |
 | `frontend/` | Next.js dashboard: Overview, Files, HDD, Nodes, Trash |
 | `node-agent/` | Storage node agent (stdlib-only Python 3.11+); systemd and Termux launchers in `node-agent/deploy/` |
-| `deploy/` | Docker Compose stack (Caddy, frontend, backend, worker, PostgreSQL, SeaweedFS) and scripts |
+| `deploy/` | Docker Compose stack (Caddy, frontend, backend, worker, PostgreSQL, SeaweedFS), scripts, and `adb-bridge/` (Dell service linking the phones over USB) |
 | `infra/multipass/` | cloud-init and scripts for a local rehearsal on a Mac (3 Ubuntu VMs) |
 | `tests/e2e/` | End-to-end test against a running deployment |
 
@@ -123,7 +123,7 @@ If the HDD is missing the backend refuses to start rather than silently using an
 ```bash
 git clone <this repo> ~/homecloud && cd ~/homecloud
 sudo bash deploy/scripts/install-docker.sh && newgrp docker
-HC_HDD_HOST_PATH=/mnt/hdd HC_NODE_ALLOWED_NETWORKS=<phone USB subnets, e.g. 192.168.42.0/24> \
+HC_HDD_HOST_PATH=/mnt/hdd HC_NODE_ALLOWED_NETWORKS=172.31.250.1/32 \
   bash deploy/scripts/gen-env.sh                 # creates deploy/.env (mode 600), prints the admin password once
 
 # Option A
@@ -139,43 +139,83 @@ Open `http://<dell-ip>` (or `http://hc-primary.local`) and log in as `admin`.
 
 **Important**
 - **Never run `docker compose down -v`.** It deletes the volumes holding the database (and, in option A, every stored file). Don't change `POSTGRES_PASSWORD` after the first start.
-- `HC_NODE_ALLOWED_NETWORKS` must list the phones' subnets: it stops a registered node from pointing the server at other internal addresses.
+- `HC_NODE_ALLOWED_NETWORKS=172.31.250.1/32` accepts only phones that come through the ADB bridge (section 3); it stops a registered node from pointing the server at other internal addresses.
+- Then check it from your Mac: `python3 tests/e2e/smoke_prod.py --base http://<dell-ip> --no-upload` (asks for the admin password; read-only). Once a phone is connected, run it without `--no-upload`: it uploads one test file, checks the phone copy and removes it again.
 - Database migrations run automatically when the backend starts.
 - To update: `git pull` and rerun the same `docker compose ... up -d --build`.
 
 ---
 
-## 3. Phones as storage nodes (Android + Termux)
+## 3. Phones as storage nodes (USB + ADB)
 
-Tested target: Samsung Galaxy M31 and vivo V50, on **stock Android, debloated, no root** (the V50's bootloader can't be unlocked; Ubuntu Touch on the M31 is an unofficial alpha).
+Target phones: Samsung Galaxy M31 and vivo V50, on **stock Android, debloated, no root** (the V50's bootloader can't be unlocked; Ubuntu Touch on the M31 is only an unofficial alpha). Each phone stays plugged into the Dell (powered USB hub). All HomeCloud traffic goes through the USB cable via ADB; the phones only need Wi-Fi once, to install Termux packages.
 
-1. **Prepare:** back up the phone → factory reset → enable USB debugging → remove vendor bloatware over ADB (`adb shell pm uninstall --user 0 <package>`; reversible with `cmd package install-existing <package>`). Install **no other apps**: node data lives on shared storage.
-2. **Termux:** install Termux and Termux:Boot from F-Droid (not the Play Store), open Termux:Boot once, then:
+Security note: the ADB server on the Dell (localhost:5037) gives any local user a shell on the phones, and `adb reverse` exposes the Dell's port 80 to apps on the phone. Fine for a single-admin Dell and debloated phones with no other apps.
+
+```
+ phone  agent 127.0.0.1:8700  <── adb forward ──  Dell 127.0.0.1:18701 <── socat ── 172.31.250.1:8701 <── backend/worker
+ phone  127.0.0.1:8080  ── adb reverse ──>  Dell :80 (Caddy)  ──> backend           (registration, heartbeats)
+```
+The Dell service `hc-adb-bridge` keeps these links alive and re-creates them within seconds after a replug or a phone reboot. (USB tethering is not used: Android 11+ picks a new random address range for it after reconnects.)
+
+### 3.1 Install the ADB bridge on the Dell (once)
+```bash
+cd ~/homecloud && sudo bash deploy/adb-bridge/install-adb-bridge.sh
+```
+It installs `adb` and `socat`, creates the service user `hcadb`, the service `hc-adb-bridge`, the config `/etc/homecloud/phones.conf`, and a UFW rule that lets the containers reach the relays on the `hc-nodes` Docker bridge. Use `sudo -u hcadb adb ...` for manual ADB commands on the Dell (one ADB server, one authorised key).
+
+### 3.2 Prepare each phone (one at a time)
+1. **Back up** anything personal, then **factory reset**. Skip Google/Samsung account sign-in where possible. Then: **Screen lock = None** (Termux:Boot only starts the agent after the first unlock, so a locked phone that rebooted would stay offline), and turn off automatic system updates / scheduled auto-restart.
+2. **Developer options:** Samsung: Settings → About phone → Software information → tap *Build number* 7 times. vivo: Settings → About phone → tap *Software version* 7 times. Then in Developer options: **USB debugging** on, **Disable adb authorization timeout** on (if present). vivo (Android 15): also **Disable child process restrictions** on.
+3. Plug the phone into the Dell, unlock it, tap **"Always allow from this computer"**, then on the Dell:
+   ```bash
+   sudo -u hcadb adb devices          # shows SERIAL  device
+   ```
+4. **Debloat** (reversible; package lists per model are prepared separately):
+   ```bash
+   sudo -u hcadb adb -s SERIAL shell pm uninstall --user 0 <package>          # remove for the user
+   sudo -u hcadb adb -s SERIAL shell cmd package install-existing <package>   # undo
+   ```
+   If `pm uninstall` fails with `DELETE_FAILED_USER_RESTRICTED` (seen on vivo), use `pm disable-user --user 0 <package>` instead. Install no other apps: node data lives on shared storage.
+   Galaxy M31 (Android 12) only: stop Android killing Termux's background processes (the "phantom process" limit):
+   ```bash
+   sudo -u hcadb adb -s SERIAL shell "device_config set_sync_disabled_for_tests persistent; device_config put activity_manager max_phantom_processes 2147483647"
+   ```
+5. **Termux:** install **Termux** and **Termux:Boot** from F-Droid (not the Play Store), e.g. download the two APKs into `/tmp` on the Dell and `sudo -u hcadb adb -s SERIAL install /tmp/<file>.apk` (confirm on the phone screen if asked). Open Termux:Boot once. Connect Wi-Fi temporarily, then in Termux:
    ```sh
-   pkg update && pkg upgrade && pkg install python
+   pkg update && pkg upgrade && pkg install python nano
    termux-setup-storage
    ```
-3. **Agent:** copy `node-agent/` to `~/hc-node-agent` on the phone (e.g. `adb push node-agent /sdcard/Download/` then `cp -r /sdcard/Download/node-agent ~/hc-node-agent`). Create `~/.config/hc-node-agent/agent.env` (mode 600) from `node-agent/deploy/agent.env.example`:
+   Afterwards forget the Wi-Fi network (Settings → Wi-Fi) and leave mobile data off.
+6. **Agent:** copy the code and the phone template from the Dell:
+   ```bash
+   cp -r ~/homecloud/node-agent /tmp/ && sudo -u hcadb adb -s SERIAL push /tmp/node-agent /sdcard/Download/node-agent && rm -rf /tmp/node-agent
    ```
-   HC_NODE_NAME=hc-phone-m31
-   HC_PRIMARY_URL=http://<dell address on the USB link>
-   HC_NODE_ENROLL_TOKEN=<HC_NODE_ENROLL_TOKEN from deploy/.env on the Dell>
-   HC_NODE_DATA_DIR=/sdcard/HomeCloud
-   HC_NODE_STATE_FILE=/data/data/com.termux/files/home/.local/state/homecloud-node/state.json
-   HC_NODE_QUOTA_BYTES=80G
-   HC_NODE_RESERVE_BYTES=2G
-   HC_NODE_LISTEN=<phone address on the USB link>:8700    # never 0.0.0.0 on a phone (refused)
-   ```
-4. **Transport: USB tethering.** Turn on USB tethering on the phone. The Dell gets a `usb0`-style interface; `ip route | grep usb0` on the Dell shows the phone's address (the gateway). Keep mobile data off. Re-enable tethering after a phone reboot.
-5. **Test, then start on boot:**
+   (`hcadb` can't read your home folder, hence the copy via `/tmp`.)
+   In Termux:
    ```sh
-   cd ~/hc-node-agent && python -m hc_node_agent --env-file ~/.config/hc-node-agent/agent.env   # foreground test
-   mkdir -p ~/.termux/boot && cp ~/hc-node-agent/deploy/termux/start-hc-node-agent.sh ~/.termux/boot/
-   chmod 700 ~/.termux/boot/start-hc-node-agent.sh
+   cp -r /sdcard/Download/node-agent ~/hc-node-agent && rm -rf /sdcard/Download/node-agent
+   mkdir -p ~/.config/hc-node-agent
+   cp ~/hc-node-agent/deploy/termux/agent.env.phone ~/.config/hc-node-agent/agent.env
+   chmod 600 ~/.config/hc-node-agent/agent.env
+   nano ~/.config/hc-node-agent/agent.env      # set HC_NODE_NAME, HC_NODE_ENROLL_TOKEN, port 8701 or 8702
    ```
-6. **Keep Android from killing it:** battery → Unrestricted for Termux and Termux:Boot. Samsung: remove Termux from sleeping apps. vivo: allow background power use and Auto-start. Set a charge limit (Samsung "Protect battery").
+   The enrollment token is `HC_NODE_ENROLL_TOKEN` in `~/homecloud/deploy/.env` on the Dell.
+7. **Register the phone on the Dell** with the same port:
+   ```bash
+   echo "SERIAL 8701" | sudo tee -a /etc/homecloud/phones.conf     # second phone: 8702 (ports 8701-8799, unique)
+   journalctl -u hc-adb-bridge -f                                  # "reverse", "forward" and "relay" lines appear
+   ```
+   If the log says `unauthorized`, accept the prompt on the phone; `no permissions`, replug the cable; `not connected`, check the cable and that USB debugging is on.
+8. **Test, then start on boot** (in Termux):
+   ```sh
+   cd ~/hc-node-agent && python -m hc_node_agent --env-file ~/.config/hc-node-agent/agent.env   # foreground test; Ctrl-C when the node shows online
+   mkdir -p ~/.termux/boot && cp ~/hc-node-agent/deploy/termux/start-hc-node-agent.sh ~/.termux/boot/
+   chmod 700 ~/.termux/boot/start-hc-node-agent.sh && ~/.termux/boot/start-hc-node-agent.sh
+   ```
+9. **Keep Android from killing it:** battery → *Unrestricted* for Termux and Termux:Boot. Samsung: remove Termux from sleeping / deep-sleeping apps. vivo: allow background power use and *Auto-start* for both. Set a charge limit (Samsung *Protect battery* 85%).
 
-The node appears on the dashboard's **Nodes** page once registered; it is marked offline after ~30 s without heartbeats. Set up one phone first, then the second. To update the agent, replace `~/hc-node-agent` and run `pkill -f hc_node_agent` (the boot script restarts it).
+The phone appears on the dashboard's **Nodes** page; it is marked offline after ~30 s without heartbeats. Then run `tests/e2e/smoke_prod.py` (section 2.3). To update the agent: push the new `node-agent/`, replace `~/hc-node-agent`, and run `pkill -f hc_node_agent` (the boot script restarts it).
 
 Ubuntu/Debian nodes (as in the rehearsal) use `node-agent/deploy/install-ubuntu.sh`:
 ```bash
@@ -193,7 +233,8 @@ All server settings are `HC_*` environment variables in `deploy/.env` (secrets; 
 | `HC_ADMIN_USERNAME` / `HC_ADMIN_PASSWORD` | `admin` / generated | First admin account (created when no users exist) |
 | `HC_NODE_ENROLL_TOKEN` | generated | Shared secret phones use to register |
 | `HC_HDD_HOST_PATH` | `/srv/hc-hdd-sim` | Host path of the HDD, mounted read-only |
-| `HC_NODE_ALLOWED_NETWORKS` | empty | CIDRs node addresses must be in (set it in production) |
+| `HC_NODE_ALLOWED_NETWORKS` | empty | CIDRs node addresses must be in (Dell with ADB phones: `172.31.250.1/32`) |
+| `HC_NODES_SUBNET` / `HC_NODES_GATEWAY` | `172.31.250.0/24` / `.1` | Docker network to the nodes; the gateway is where ADB relays listen. Change only on a clash with your LAN (and in `/etc/homecloud/adb-bridge.env`) |
 | `HC_REPLICATION_TARGET` | `1` | Phone copies per file |
 | `HC_MAX_UPLOAD_BYTES` | 2 GiB | Upload size limit |
 | `HC_NODE_TIMEOUT_SECONDS` | `30` | Base node timeout; transfers and verification add time per MiB |
@@ -221,4 +262,4 @@ python3 tests/e2e/run_e2e.py             # against the Multipass rehearsal
 
 ## Known limitations
 
-No off-site backups yet (only local database dumps), no monitoring or alerts, no HTTPS, a single admin account, and the phone (Termux) setup has not yet been run on real hardware.
+No off-site backups yet (only local database dumps), no monitoring or alerts, no HTTPS, a single admin account. The ADB bridge was rehearsed with SSH tunnels standing in for ADB; it has not yet run with real phones.

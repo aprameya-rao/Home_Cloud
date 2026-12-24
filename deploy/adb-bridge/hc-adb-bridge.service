@@ -1,0 +1,22 @@
+[Unit]
+Description=HomeCloud ADB bridge to phone storage nodes
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+User=hcadb
+Group=hcadb
+SupplementaryGroups=plugdev
+Environment=HOME=/var/lib/hcadb
+EnvironmentFile=-/etc/homecloud/adb-bridge.env
+ExecStart=/usr/local/lib/homecloud/hc-adb-bridge.sh
+Restart=always
+RestartSec=5
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+ReadWritePaths=/var/lib/hcadb
+PrivateTmp=yes
+
+[Install]
+WantedBy=multi-user.target

@@ -59,7 +59,7 @@ class Client:
     def json(self, method: str, path: str, obj=None, **kw):
         body = json.dumps(obj).encode() if obj is not None else None
         hdr = {"Content-Type": "application/json"} if obj is not None else {}
-        st, h, b = self.req(method, path, body, hdr, **kw)
+        st, _h, b = self.req(method, path, body, hdr, **kw)
         try:
             return st, json.loads(b) if b else None
         except json.JSONDecodeError:
@@ -73,7 +73,7 @@ class Client:
              f"Content-Type: {mime}\r\n\r\n").encode() + data + b"\r\n",
             f"--{boundary}--\r\n".encode(),
         ]
-        st, h, b = self.req("POST", "/api/files", b"".join(parts),
+        st, _h, b = self.req("POST", "/api/files", b"".join(parts),
                             {"Content-Type": f"multipart/form-data; boundary={boundary}"})
         return st, (json.loads(b) if b.startswith(b"{") else b)
 

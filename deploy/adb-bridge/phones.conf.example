@@ -1,0 +1,6 @@
+# Phone storage nodes reached over USB (ADB). One line per phone: SERIAL PORT
+# SERIAL: from `sudo -u hcadb adb devices`.  PORT: unique per phone, 8701-8799.
+# Inline comments after '#' are fine.
+# The phone's agent must advertise HC_NODE_ADVERTISE_URL=http://172.31.250.1:<PORT>
+#R58N123ABCD  8701   # Galaxy M31
+#10AD2B3C4D   8702   # vivo V50
