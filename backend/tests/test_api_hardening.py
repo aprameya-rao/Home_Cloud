@@ -1,4 +1,4 @@
-"""Review fixes, API side (contract 5.1, 5.7-5.11, findings 4, 5, 6, 11, 12, 13, 14)."""
+"""Review fixes, API side."""
 
 import hashlib
 import logging
@@ -37,7 +37,7 @@ def _multipart_chunks(total: int, chunk: int, consumed: list):
     yield b"\r\n--BOUNDARY--\r\n"
 
 
-# ----------------------------------------------------------------- finding 4: uploads
+# ----------------------------------------------------------------- uploads
 
 
 def test_upload_requires_session_before_body_is_read(anon):
@@ -111,7 +111,7 @@ def test_upload_tmp_dir_setting(settings, blobstore, clean_db, tmp_path):
         tempfile.tempdir = before
 
 
-# ----------------------------------------------------------------- finding 5: pool
+# ----------------------------------------------------------------- pool
 
 
 class _ProbeStore(LocalDirBlobStore):
@@ -166,7 +166,7 @@ def test_download_releases_db_connection(settings, clean_db, tmp_path, hdd_root)
         assert seen == [0]
 
 
-# ----------------------------------------------------------------- finding 6: SSRF
+# ----------------------------------------------------------------- SSRF
 
 
 @pytest.fixture
@@ -235,7 +235,7 @@ def test_factory_rechecks_stored_url(settings):
         factory(N())
 
 
-# ----------------------------------------------------------------- finding 11: HDD
+# ----------------------------------------------------------------- HDD
 
 
 def test_hdd_hidden_names(client, hdd_root):
@@ -280,7 +280,7 @@ def test_hdd_skips_non_utf8_names(client, hdd_root, monkeypatch):
     assert [e["name"] for e in r.json()["entries"]] == ["ok.txt"]
 
 
-# ----------------------------------------------------------------- finding 12: login
+# ----------------------------------------------------------------- login
 
 
 def test_login_throttled_per_ip_across_usernames(anon, settings):
@@ -321,7 +321,7 @@ def test_audit_log_escapes_username(caplog, db):
     assert "\n" not in rec.getMessage() and "\\n" in rec.getMessage()
 
 
-# ----------------------------------------------------------------- finding 13: small items
+# ----------------------------------------------------------------- small items
 
 
 def test_engine_hides_parameters(app):
@@ -413,7 +413,7 @@ def test_worker_starts_with_minimal_env(monkeypatch, database_url):
     assert ran and ran[0].settings.admin_password is None
 
 
-# ----------------------------------------------------------------- finding 14: Range
+# ----------------------------------------------------------------- Range
 
 
 def test_parse_range():

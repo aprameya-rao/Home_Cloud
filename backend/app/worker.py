@@ -1,4 +1,4 @@
-"""Replication worker: ``python -m app.worker`` (contract section 4)."""
+"""Replication worker: ``python -m app.worker``."""
 
 from __future__ import annotations
 

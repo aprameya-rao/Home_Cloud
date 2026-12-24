@@ -22,7 +22,7 @@ udevadm control --reload-rules && udevadm trigger || true
 if command -v ufw >/dev/null && grep -q "Status: active" <<<"$(ufw status)"; then
   ufw allow in on hc-nodes to "$gateway" port 8701:8799 proto tcp comment 'HomeCloud phones via ADB'
 else
-  echo "WARNING: UFW is not active. Enable it (README section 2.1) and re-run this installer;" >&2
+  echo "WARNING: UFW is not active. Enable it (README step 1.3) and re-run this installer;" >&2
   echo "         without it the relays on $gateway are not restricted to the Docker 'nodes' network." >&2
 fi
 

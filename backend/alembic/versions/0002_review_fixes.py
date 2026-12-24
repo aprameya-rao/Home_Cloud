@@ -1,4 +1,4 @@
-"""Review fixes (contract v1.1): node revocation, replica verify/retry bookkeeping,
+"""Review fixes: node revocation, replica verify/retry bookkeeping,
 durable node-blob delete queue.
 
 Revision ID: 0002

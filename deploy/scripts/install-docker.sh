@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Phase 1: install Docker Engine + Compose plugin from the Ubuntu archive.
+# Install Docker Engine + Compose plugin from the Ubuntu archive.
 # Run on the server with sudo. Idempotent.
 set -euo pipefail
 [[ $EUID -eq 0 ]] || { echo "run with sudo" >&2; exit 1; }

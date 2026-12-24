@@ -1,4 +1,4 @@
-"""Replica placement, reconciliation, transfer, verification and purge (contract sections 4, 5).
+"""Replica placement, reconciliation, transfer, verification and purge.
 
 Concurrency rule for node blobs: anything that deletes a blob on a node, or that records a
 blob as ``stored`` after a PUT, holds the transaction-scoped advisory lock for
@@ -863,7 +863,7 @@ def verify_priority(
     factory: sessionmaker[Session], settings: Settings, client_factory: NodeClientFactory,
     blobstore: BlobStore | None = None,
 ) -> int:
-    """Verify replicas flagged for priority re-verification (contract 5.3); every tick.
+    """Verify replicas flagged for priority re-verification; every tick.
 
     Rows whose last verify timed out are retried with exponential back-off, not every tick.
     """

@@ -1,6 +1,6 @@
-"""Verification review fixes (contract v1.2): transfer leases instead of long row locks,
+"""Verification review fixes: transfer leases instead of long row locks,
 verify back-off, permanent replica failures; drop delete_before_put (the node agent repairs a
-damaged copy on re-PUT, contract 5.6).
+damaged copy on re-PUT).
 
 Revision ID: 0003
 Revises: 0002

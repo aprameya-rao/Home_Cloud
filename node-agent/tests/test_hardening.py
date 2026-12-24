@@ -1,4 +1,4 @@
-"""Tests for the v1.1 review fixes: re-PUT repair (contract 5.6), exact space accounting,
+"""Tests for the v1.1 review fixes: re-PUT repair, exact space accounting,
 data-dir marker, fan-out directory fsync, connection cap and phase deadlines."""
 
 from __future__ import annotations
@@ -29,7 +29,7 @@ def wait_for(predicate, timeout=5.0) -> bool:
 
 
 class RePutTests(AgentTestCase):
-    """Contract 5.6: a PUT of an existing blob re-hashes the on-disk copy."""
+    """a PUT of an existing blob re-hashes the on-disk copy."""
 
     def blob_file(self, digest: str) -> str:
         return os.path.join(self.data_dir, "blobs", digest[:2], digest[2:4], digest)

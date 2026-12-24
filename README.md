@@ -1,48 +1,345 @@
 # HomeCloud
 
-A self-hosted home cloud. A Linux server (a Dell laptop running Ubuntu Server) hosts a web dashboard and API. It stores your files, lets you browse an existing external hard disk **read-only**, and keeps an extra copy of every uploaded file on spare Android phones acting as storage nodes. LAN-only.
+A self-hosted home cloud for your home network. A Linux laptop (here: a Dell on Ubuntu Server) runs a web dashboard where you upload, browse, preview and download files, and browse an existing external hard disk **read-only**. Spare Android phones, plugged into the laptop over USB, keep an extra copy of every uploaded file.
 
 ```
  Browser ──HTTP──▶ Caddy :80 ──▶ frontend (Next.js dashboard)
-                        └──/api──▶ backend (FastAPI) ──▶ PostgreSQL (catalogue, users, sessions)
-                                     │        └───────▶ SeaweedFS  (primary copy of every file)
-                                     │        └───────▶ /hdd       (existing HDD, read-only)
-                    worker ──────────┴──HTTP──▶ node agents on phones (replica copies)
+                        └──/api──▶ backend (FastAPI) ──▶ PostgreSQL  (catalogue: names, folders, copies, users)
+                                     │        └───────▶ SeaweedFS   (main copy of every uploaded file, on the SSD)
+                                     │        └───────▶ /mnt/hdd    (existing hard disk, read-only)
+                    worker ──────────┴──USB/ADB──▶ node agent on each phone (extra copies)
 ```
 
-- **Primary copy** of each uploaded file lives in SeaweedFS on the server.
-- **Replicas** go to node agents (phones). The worker copies, verifies (SHA-256), repairs and deletes them. If the primary copy is lost, downloads are served from a replica.
-- **Existing HDD** is mounted read-only and only browsed and downloaded; HomeCloud never modifies it.
-
-## Repository layout
+- Every upload is stored on the server's SSD and copied to the phones. The worker copies, verifies (SHA-256), repairs and deletes those copies. If the main copy is lost, downloads come from a phone.
+- The existing hard disk is mounted read-only. HomeCloud never writes to it, and its files are **not** copied to the phones.
+- Home network only: plain HTTP, no ports opened on the router.
 
 | Path | What |
 |---|---|
-| `backend/` | FastAPI API and replication worker (Python 3.13, uv, SQLAlchemy, Alembic) |
-| `frontend/` | Next.js dashboard: Overview, Files, HDD, Nodes, Trash |
-| `node-agent/` | Storage node agent (stdlib-only Python 3.11+); systemd and Termux launchers in `node-agent/deploy/` |
-| `deploy/` | Docker Compose stack (Caddy, frontend, backend, worker, PostgreSQL, SeaweedFS), scripts, `adb-bridge/` (Dell service linking the phones over USB) and `phones/` (phone check, debloat, background settings) |
-| `infra/multipass/` | cloud-init and scripts for a local rehearsal on a Mac (3 Ubuntu VMs) |
-| `tests/e2e/` | End-to-end test against a running deployment |
+| `backend/` | API and replication worker (Python 3.13, FastAPI, SQLAlchemy, Alembic) |
+| `frontend/` | Dashboard: Overview, Files, HDD, Nodes, Trash (Next.js) |
+| `node-agent/` | Storage node agent (Python 3.11+, standard library only), Termux and systemd launchers |
+| `deploy/` | Docker Compose stack, server scripts, `adb-bridge/` (USB link to the phones), `phones/` (phone prep) |
+| `infra/multipass/` | Optional rehearsal on a Mac with three VMs |
+| `tests/e2e/` | End-to-end tests against a running server |
+
+**Contents:** [1. Server](#1-server-laptop) · [2. Phones](#2-phones-as-storage-nodes) · [3. Daily operations](#3-daily-operations) · [4. Troubleshooting](#4-troubleshooting) · [5. Configuration](#5-configuration) · [6. Rehearsal on a Mac](#6-optional-rehearsal-on-a-mac-multipass) · [7. Development](#7-development-and-tests)
 
 ---
 
-## 1. Local rehearsal on a Mac (Multipass)
+## 1. Server (laptop)
 
-Three Ubuntu VMs: `hc-primary` (the server) and `hc-node1` / `hc-node2` (simulated phones).
+> **The existing hard disk is never formatted, repartitioned or written to.** Keep it unplugged until step 1.4. Its files have no second copy unless you make one, so back up anything irreplaceable elsewhere.
 
-**Requirements:** Apple Silicon Mac with ~8 GB RAM and ~100 GB disk free, [Multipass](https://canonical.com/multipass), `jq`, `rsync`, Python 3.11+.
+**You need:** an x86-64 laptop with an SSD (~100 GB+ free for uploads), Ubuntu Server 26.04 LTS amd64 on a USB stick, your home Wi-Fi or Ethernet, and another computer for the browser. Commands below run on the laptop unless marked *(on your computer)*.
+
+### 1.1 Install Ubuntu Server
+Install on the internal SSD with **OpenSSH server** enabled. Then from your computer: `ssh <user>@<laptop-ip>`.
+
+### 1.2 Fixed IP address
+The phones' traffic and your bookmarks depend on a stable address. Either reserve one for the laptop in your router (DHCP reservation), or set it on the laptop:
 
 ```bash
-# 1. SSH key used for the VMs
+ip -br addr                                   # interface name, e.g. wlp0s20f3 (Wi-Fi) or enp1s0 (Ethernet)
+ip route | grep default                       # your router's address
+echo 'network: {config: disabled}' | sudo tee /etc/cloud/cloud.cfg.d/99-disable-network-config.cfg
+sudo nano /etc/netplan/50-cloud-init.yaml     # or the file listed in /etc/netplan/
+```
+Example for Wi-Fi (spaces only, no tabs; for Ethernet use `ethernets:` and drop `access-points`):
+```yaml
+network:
+  version: 2
+  renderer: networkd
+  wifis:
+    wlp0s20f3:
+      dhcp4: false
+      addresses: [192.168.1.200/24]
+      routes:
+        - to: default
+          via: 192.168.1.254
+      nameservers:
+        addresses: [192.168.1.254, 1.1.1.1]
+      access-points:
+        "YOUR-WIFI-NAME":
+          password: "YOUR-WIFI-PASSWORD"
+```
+```bash
+sudo chmod 600 /etc/netplan/*.yaml
+sudo netplan try        # applies, and reverts after 120 s unless you press Enter: ping the new IP first
+```
+Pick an address outside the router's DHCP pool. Run `netplan try` at the laptop's keyboard, since SSH drops while the address changes.
+
+### 1.3 Base setup
+```bash
+sudo apt update && sudo apt full-upgrade -y
+sudo apt install -y git ufw avahi-daemon libnss-mdns unattended-upgrades iw smartmontools
+
+# Firewall: only your home network (your subnet from `ip -br addr`). Add the rule, check it, then enable.
+sudo ufw default deny incoming && sudo ufw default allow outgoing
+sudo ufw allow from 192.168.1.0/24 to any port 22,80,443 proto tcp
+sudo ufw show added && sudo ufw --force enable
+
+# Never sleep; keep running with the lid closed
+sudo sed -i 's/^#\?HandleLidSwitch=.*/HandleLidSwitch=ignore/; s/^#\?HandleLidSwitchExternalPower=.*/HandleLidSwitchExternalPower=ignore/; s/^#\?HandleLidSwitchDocked=.*/HandleLidSwitchDocked=ignore/' /etc/systemd/logind.conf
+sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
+sudo systemctl restart systemd-logind
+sudo timedatectl set-timezone Asia/Kolkata    # your time zone
+```
+**On Wi-Fi, turn off Wi-Fi power saving.** Otherwise the laptop answers slowly (150 ms+ instead of a few ms):
+```bash
+IF=wlp0s20f3   # your Wi-Fi interface
+sudo tee /etc/systemd/system/wifi-powersave-off.service >/dev/null <<EOF
+[Unit]
+Description=Disable Wi-Fi power saving
+After=sys-subsystem-net-devices-$IF.device
+BindsTo=sys-subsystem-net-devices-$IF.device
+[Service]
+Type=oneshot
+ExecStart=/usr/sbin/iw dev $IF set power_save off
+[Install]
+WantedBy=sys-subsystem-net-devices-$IF.device
+EOF
+sudo systemctl daemon-reload && sudo systemctl enable --now wifi-powersave-off.service
+iw dev $IF get power_save                     # Power save: off
+```
+Optional:
+- **SSH keys:** run `ssh-copy-id <user>@<laptop-ip>` *(on your computer)*. To go key-only, name the drop-in `10-…`: sshd uses the first value it reads, and the installer's `50-cloud-init.conf` may allow passwords. `printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\n' | sudo tee /etc/ssh/sshd_config.d/10-homecloud.conf && sudo sshd -t && sudo systemctl restart ssh`.
+- **Battery:** set a charge limit in the BIOS ("Primarily AC use") if offered.
+
+Reboot once (`sudo reboot`) and check that the IP, firewall (`sudo ufw status`) and Wi-Fi power saving survived.
+
+### 1.4 Hard disk, read-only
+Plug the disk in. Plugging in mounts nothing on Ubuntu Server.
+```bash
+lsblk -f                                      # find it, e.g. sda1, with its FSTYPE and UUID
+sudo blkid /dev/sda1
+sudo mkdir -p /mnt/hdd
+sudo mount -o ro,noatime /dev/sda1 /mnt/hdd && ls /mnt/hdd && sudo umount /mnt/hdd   # look first
+```
+Make it permanent, read-only, by UUID (the `sdX` name can change), and `nofail` so the laptop still boots without it. Use `ntfs3` for NTFS, `exfat` for exFAT, or `ext4`:
+```bash
+echo 'UUID=<uuid>  /mnt/hdd  ntfs3  ro,noatime,nofail,x-systemd.device-timeout=10  0  0' | sudo tee -a /etc/fstab
+sudo systemctl daemon-reload && sudo mount /mnt/hdd
+findmnt -no OPTIONS /mnt/hdd | cut -d, -f1    # ro
+```
+Let Docker wait for the disk at boot, without refusing to start if it's missing:
+```bash
+sudo mkdir -p /etc/systemd/system/docker.service.d
+printf '[Unit]\nWants=mnt-hdd.mount\nAfter=mnt-hdd.mount\n' | sudo tee /etc/systemd/system/docker.service.d/hdd.conf
+sudo systemctl daemon-reload
+```
+- **NTFS "It is recommended to use chkdsk":** Windows didn't close the disk cleanly. Reading is fine. Never run Linux repair tools on it; use `chkdsk` on Windows if you want the flag cleared.
+- **Disk health:** run `sudo smartctl -d sat -H /dev/sda`. Many USB enclosures block this; that's not a disk fault.
+
+### 1.5 Install HomeCloud
+```bash
+git clone https://github.com/aprameya-rao/Home_Cloud.git ~/homecloud && cd ~/homecloud
+sudo bash deploy/scripts/install-docker.sh    # then log out and back in so `docker` works without sudo
+HC_HDD_HOST_PATH=/mnt/hdd HC_NODE_ALLOWED_NETWORKS=172.31.250.1/32 bash deploy/scripts/gen-env.sh
+```
+`gen-env.sh` creates `deploy/.env` (mode 600) with generated secrets, and prints the admin password once.
+
+**To choose your own admin login, do it now, before the first start.** Edit `HC_ADMIN_USERNAME` and `HC_ADMIN_PASSWORD` in `deploy/.env`:
+- the password needs at least 12 characters;
+- avoid `$`, quotes, backslashes, `#` and spaces (letters, digits and `@ ! % & * - _ . +` are fine).
+
+The account is created on the first start only. Changing these lines later has no effect.
+
+```bash
+docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build     # first build: ~5–10 min
+docker compose -f deploy/compose.yaml --env-file deploy/.env ps                # all Up; backend, frontend, postgres (healthy)
+```
+Open `http://<laptop-ip>` (or `http://<hostname>.local`) and log in. Check from your computer (read-only; asks for the password):
+```bash
+python3 tests/e2e/smoke_prod.py --base http://<laptop-ip> --user <admin-username> --no-upload
+```
+
+> **Never run `docker compose down -v`.** It deletes the database and every uploaded file. Never change `POSTGRES_PASSWORD` after the first start. `stop`, `start`, `restart` and `up -d` are safe.
+
+### 1.6 Nightly database backup
+The database is the catalogue: names, folders, and which phone holds which copy. Without it, the stored files are unnamed pieces.
+```bash
+sudo bash deploy/scripts/install-backup-timer.sh
+sudo systemctl start hc-db-backup && sudo journalctl -u hc-db-backup -n 10 --no-pager -o cat   # test run
+```
+Every night at ~03:00 (or at the next boot if the laptop was off), it writes `/var/backups/homecloud/homecloud-db-<UTC time>.sql.gz`, keeping 14. It also copies that file to every connected phone in `/sdcard/HomeCloud-db-backups`, keeping 7, so a copy survives the SSD. Keep a copy of `deploy/.env` somewhere safe too.
+
+---
+
+## 2. Phones as storage nodes
+
+Any Android phone (8+) works on **stock Android, factory reset, debloated, no root**. Each phone stays plugged into the laptop; all HomeCloud traffic goes through the USB cable via ADB, and the phones stay offline. Tested with a Samsung Galaxy M31 (Android 12) and a vivo V25 5G (Android 15). Add as many phones as you have USB ports: each gets its own name and port.
+
+```
+ phone agent 127.0.0.1:8700 ◀── adb forward ── laptop 127.0.0.1:18701 ◀── socat ── 172.31.250.1:8701 ◀── backend/worker
+ phone 127.0.0.1:8080 ── adb reverse ──▶ laptop :80 (Caddy) ──▶ backend                   (registration, heartbeats)
+```
+The laptop service `hc-adb-bridge` keeps these links up. It recognises phones by serial number, so after a replug, a different port or a phone reboot it reconnects within seconds. (USB tethering isn't used: Android 11+ changes its address range after reconnects.)
+
+| Phone | Name | Port |
+|---|---|---|
+| 1st | `hc-phone-1` (e.g. `hc-phone-m31`) | `8701` |
+| 2nd | `hc-phone-2` (e.g. `hc-phone-v25`) | `8702` |
+| … | unique, lowercase | up to `8799`, unique |
+
+> **Use short, good data cables** (≤1 m), straight into the laptop's ports or a **powered** hub (2.4 A per port). Every phone drop-out during the test install was a bad cable.
+
+### 2.1 ADB bridge on the laptop (once)
+```bash
+cd ~/homecloud && sudo bash deploy/adb-bridge/install-adb-bridge.sh
+systemctl is-active hc-adb-bridge             # active
+```
+It installs `adb` and `socat`, creates the service user `hcadb`, the service, `/etc/homecloud/phones.conf`, and a firewall rule for ports 8701–8799 on the `hc-nodes` Docker bridge. Always use `sudo -u hcadb adb …` for manual ADB commands, so there's one ADB server with one authorised key.
+
+### 2.2 Prepare each phone (one at a time)
+Set these once per phone:
+```bash
+S=<SERIAL>; NAME=hc-phone-1; PORT=8701         # from `sudo -u hcadb adb devices` in step 4
+P=~/homecloud/deploy/phones/prepare-phone.sh
+mkdir -p ~/phone-prep && cd ~/phone-prep       # logs land here (needed to undo a debloat)
+```
+
+1. **Factory reset** (back up first): Settings → Reset → Factory data reset (Samsung: General management → Reset; vivo: System management → Backup & reset → Erase all data). In setup, skip account sign-ins and say no to all extras.
+2. **On the phone:**
+   - **Screen lock = None.** After a reboot, Termux:Boot only starts once the phone is unlocked.
+   - Automatic system updates and scheduled restarts off.
+3. **Developer options:** tap *Build number* 7 times (Samsung: About phone → Software information; vivo: About phone → *Software version*). Then in Developer options:
+   - **USB debugging** on;
+   - **Disable adb authorization timeout** on, if present;
+   - vivo: **Install via USB** on;
+   - Android 14+: **Disable child process restrictions** on.
+4. **Plug it in** and unlock it. Tick **Always allow from this computer** and tap Allow. `sudo -u hcadb adb devices` should show `SERIAL device`.
+5. **Check and debloat:**
+   ```bash
+   $P $S info                    # model, Android version, battery, storage
+   $P $S save-packages           # full app list → file, to review for more bloat
+   $P $S debloat                 # dry run: what would be removed
+   $P $S debloat --apply         # remove for the phone's user; falls back to "disable"; writes a log
+   $P $S restore phone-$S-debloat-<time>.log    # undo, if ever needed
+   ```
+   The lists in `deploy/phones/lists/` (`common.txt`, plus `samsung.txt`, `vivo.txt`, or a new `<manufacturer>.txt`) are conservative: Google and third-party apps, plus optional vendor apps. Launcher, settings, phone, SMS, camera, Play services, Chrome/WebView and vendor power managers are never touched. Some vendor apps are protected and show `FAILED`, which is harmless.
+6. **Termux and Termux:Boot**, from F-Droid (not the Play Store):
+   ```bash
+   mkdir -p /tmp/apk && cd /tmp/apk
+   for p in com.termux com.termux.boot; do
+     v=$(curl -s https://f-droid.org/api/v1/packages/$p | python3 -c 'import sys,json;print(json.load(sys.stdin)["suggestedVersionCode"])')
+     curl -fL -o $p.apk "https://f-droid.org/repo/${p}_$v.apk"
+   done
+   sudo -u hcadb adb -s $S install com.termux.apk && sudo -u hcadb adb -s $S install com.termux.boot.apk && cd ~/phone-prep && rm -rf /tmp/apk
+   ```
+   Confirm the install prompts on the phone (Play Protect: *Install anyway*). If it hangs on "Performing Streamed Install", look at the phone. If the phone drops off USB, change the cable.
+7. **On the phone:** open **Termux:Boot** once. Turn Wi-Fi on temporarily, open **Termux**, and run:
+   ```sh
+   pkg update && pkg upgrade -y && pkg install -y python     # config-file questions: answer Y
+   termux-setup-storage                                      # tap Allow
+   ```
+8. **Install the agent** with a filled-in config. The enrollment token is read from `deploy/.env` and never printed:
+   ```bash
+   ~/homecloud/deploy/phones/push-agent.sh $S $NAME $PORT
+   echo "$S $PORT" | sudo tee -a /etc/homecloud/phones.conf
+   sleep 10; journalctl -u hc-adb-bridge -n 6 --no-pager      # reverse / forward / relay lines for $S
+   ```
+   In Termux: `sh /sdcard/Download/hc-setup/setup.sh`. Then test in the foreground:
+   ```sh
+   cd ~/hc-node-agent && python -m hc_node_agent --env-file ~/.config/hc-node-agent/agent.env
+   ```
+   The phone appears **Online** on the dashboard's Nodes page within ~30 s. Stop the test with Ctrl+C, then start it in the background: `~/.termux/boot/start-hc-node-agent.sh` (a "wake lock held" notification appears).
+9. **Keep Android from killing it:**
+   ```bash
+   $P $S background
+   ```
+   This turns off battery optimisation, allows background running, and lifts Android 12/13's phantom-process limit. Then tap what it prints on the phone:
+   - **Samsung:** Battery → Background usage limits: Termux and Termux:Boot not in *Sleeping* / *Deep sleeping*; *Put unused apps to sleep* off; *Protect battery* (85 %) on.
+   - **vivo:** Battery → Background power consumption → Allow for both; iManager → Auto-start on for both; lock Termux in recent apps.
+   - **Android 14+:** check that `sudo -u hcadb adb -s $S shell settings get global settings_enable_monitor_phantom_procs` prints `false`.
+10. **Go offline and test:**
+    - On the phone, forget the Wi-Fi network and switch Wi-Fi and mobile data off.
+    - Reboot from the laptop: `sudo -u hcadb adb -s $S reboot`. Don't touch the phone; it must come back **Online** by itself within ~2 min.
+    - From your computer: `python3 tests/e2e/smoke_prod.py --base http://<laptop-ip> --user <admin-username>`. It uploads a test file, waits for a verified phone copy, checks the download and removes the file again.
+
+Repeat for the next phone with the next name and port. **To update the agent later:** `git pull`, re-run `push-agent.sh` with the same name and port, then `sh /sdcard/Download/hc-setup/setup.sh` in Termux.
+
+**Security note:** the ADB server on the laptop gives any local user a shell on the phones, and `adb reverse` exposes the laptop's port 80 to apps on the phone. That's fine for a single-admin laptop and phones with no other apps installed.
+
+---
+
+## 3. Daily operations
+
+All `docker compose` commands below run in `~/homecloud`. Here `DC` is short for `docker compose -f deploy/compose.yaml --env-file deploy/.env`.
+
+| Task | Command |
+|---|---|
+| Status | `$DC ps` · Nodes page · `sudo -u hcadb adb devices` |
+| Logs | `$DC logs -f --tail 50 backend worker` · `journalctl -u hc-adb-bridge -f` · `sudo journalctl -u hc-db-backup -o cat` |
+| Update HomeCloud | `git pull && $DC up -d --build` (migrations run automatically) |
+| Restart | `$DC restart` (or one service: `$DC restart backend`) |
+| Unplug the hard disk | `sudo umount /mnt/hdd` first (if busy: `$DC stop backend`, umount, then `$DC start backend` later) |
+| Hard disk plugged back in | `sudo umount -l /mnt/hdd` if a stale mount remains, then `sudo mount /mnt/hdd && $DC restart backend` |
+| Check USB drop-outs | `sudo dmesg \| grep -c "USB disconnect"`. A count that climbs untouched means a bad cable or port. |
+| Revoke a phone | *Revoke* on the Nodes page; *Approve* lets it re-register |
+| Next backup | `systemctl list-timers hc-db-backup.timer` |
+
+**Restore the database** (replaces the current catalogue with a backup; files uploaded after it aren't in it):
+```bash
+DC="docker compose -f deploy/compose.yaml --env-file deploy/.env"
+$DC stop backend worker
+sudo gunzip -c /var/backups/homecloud/homecloud-db-<time>.sql.gz | $DC exec -T postgres psql -q -v ON_ERROR_STOP=1 -U homecloud -d homecloud
+$DC start backend worker
+```
+From a phone copy, first run `sudo -u hcadb adb -s <SERIAL> pull /sdcard/HomeCloud-db-backups/homecloud-db-<time>.sql.gz /tmp/`.
+
+**Remote access:** never port-forward on the router. Use a VPN such as Tailscale or WireGuard.
+
+---
+
+## 4. Troubleshooting
+
+| Symptom | Fix |
+|---|---|
+| `permission denied … docker.sock` | Log out and back in after `install-docker.sh`, or prefix `sudo` |
+| Login fails in `smoke_prod.py` | Pass `--user <admin-username>`; the default is `admin` |
+| HDD page empty | `findmnt /mnt/hdd`; if not mounted: `sudo mount /mnt/hdd && $DC restart backend` |
+| Phone **Offline** | Check the cable first; then `sudo -u hcadb adb devices`. Bridge log states: `not connected` → cable/port, or the phone is set to "charge only" (choose *File transfer*); `unauthorized` → unlock and Allow; `no permissions` → replug |
+| Phone `device` but still offline | On the phone: is the "wake lock held" notification there? If not, run `~/.termux/boot/start-hc-node-agent.sh` in Termux; log: `~/.local/state/homecloud-node/agent.log` |
+| Phone offline after a reboot | Screen lock must be None; open Termux:Boot once; recheck step 2.2.9 |
+| `dmesg` shows no new device after plugging a phone in | Physical: cable, port, or a charge-only cable |
+| Termux `pkg upgrade` sits at a `?` prompt | It's waiting for an answer: type `Y` and Enter |
+| A backup reached fewer phones than expected | `sudo journalctl -u hc-db-backup -o cat` names each skipped phone and why |
+| Slow dashboard over Wi-Fi | `iw dev <if> get power_save` must say `off` (step 1.3) |
+
+---
+
+## 5. Configuration
+
+Server settings are `HC_*` variables in `deploy/.env` (secrets, created by `gen-env.sh`), plus an optional `deploy/tuning.env` for non-secret tuning shared with the worker (see `deploy/tuning.env.example`). Both are gitignored.
+
+| Variable | Default | Purpose |
+|---|---|---|
+| `HC_ADMIN_USERNAME` / `HC_ADMIN_PASSWORD` | `admin` / generated | First admin account (created only when no users exist) |
+| `HC_NODE_ENROLL_TOKEN` | generated | Shared secret phones use to register |
+| `HC_HDD_HOST_PATH` | `/srv/hc-hdd-sim` | Host path of the hard disk, mounted read-only (`/mnt/hdd`) |
+| `HC_NODE_ALLOWED_NETWORKS` | empty | Addresses nodes may use. With ADB phones: `172.31.250.1/32` |
+| `HC_NODES_SUBNET` / `HC_NODES_GATEWAY` | `172.31.250.0/24` / `.1` | Docker network to the nodes; ADB relays listen on the gateway. Change only on a clash with your LAN (also in `/etc/homecloud/adb-bridge.env`) |
+| `HC_REPLICATION_TARGET` | `1` | Phone copies per file |
+| `HC_MAX_UPLOAD_BYTES` | 2 GiB | Upload size limit |
+| `HC_HDD_HIDDEN` | system folders | Hard-disk root entries hidden from the dashboard |
+| `HC_ENABLE_API_DOCS` | `false` | Serve `/api/docs` |
+
+Phone agent settings (`~/.config/hc-node-agent/agent.env`, written by `push-agent.sh` from `node-agent/deploy/termux/agent.env.phone`): name, enrollment token, port, `HC_NODE_QUOTA_BYTES` (default 80G; lower it on phones with less storage) and `HC_NODE_RESERVE_BYTES` (2G). Full lists: `backend/app/config.py` and `node-agent/hc_node_agent/config.py`.
+
+---
+
+## 6. Optional: rehearsal on a Mac (Multipass)
+
+Three Ubuntu VMs: `hc-primary` (the server) and `hc-node1` / `hc-node2` (simulated phones on the network instead of USB). Use this to try changes before deploying them to the laptop.
+
+**Needs:** an Apple Silicon Mac with ~8 GB RAM and ~100 GB free, [Multipass](https://canonical.com/multipass), `jq`, `rsync`, Python 3.11+.
+```bash
 ssh-keygen -t ed25519 -f ~/.ssh/homecloud_ed25519 -C homecloud-dev
-
-# 2. Settings. Find your Multipass subnet first: launch a throwaway VM and look at its IPv4.
 multipass launch 26.04 --name hc-probe && multipass info hc-probe | grep IPv4 && multipass delete --purge hc-probe
-cp infra/multipass/vars.env.example infra/multipass/vars.env   # set HC_VM_SUBNET (e.g. 192.168.252.0/24)
-infra/multipass/render.sh                                       # → infra/multipass/rendered/*.yaml
+cp infra/multipass/vars.env.example infra/multipass/vars.env   # set HC_VM_SUBNET from the probe's IPv4, e.g. 192.168.252.0/24
+infra/multipass/render.sh
 
-# 3. Launch the VMs
 source infra/multipass/vars.env
 multipass launch "$HC_IMAGE" --name hc-primary --cpus "$HC_PRIMARY_CPUS" --memory "$HC_PRIMARY_MEMORY" \
   --disk "$HC_PRIMARY_DISK" --cloud-init infra/multipass/rendered/hc-primary.yaml --timeout 900
@@ -50,225 +347,34 @@ for n in hc-node1 hc-node2; do
   multipass launch "$HC_IMAGE" --name "$n" --cpus "$HC_NODE_CPUS" --memory "$HC_NODE_MEMORY" \
     --disk "$HC_NODE_DISK" --cloud-init "infra/multipass/rendered/$n.yaml" --timeout 900
 done
-infra/multipass/ssh-config.sh            # writes infra/multipass/rendered/ssh_config (re-run if IPs change)
+infra/multipass/ssh-config.sh                                  # re-run if the VM IPs change
 
-# 4. Docker on the server, plus a sample folder standing in for the HDD
 S="ssh -F infra/multipass/rendered/ssh_config hc-primary"
 rsync -az -e "ssh -F infra/multipass/rendered/ssh_config" deploy hc-primary:homecloud/
 $S 'sudo bash ~/homecloud/deploy/scripts/install-docker.sh'
 $S 'sudo mkdir -p /srv/hc-hdd-sim/Documents && echo hello | sudo tee /srv/hc-hdd-sim/Documents/notes.txt'
-
-# 5. Deploy the stack and the node agents
-deploy/scripts/deploy-dev.sh             # sync, create deploy/.env (prints admin password once), build, start
-deploy/scripts/deploy-nodes-dev.sh       # install/upgrade node agents on hc-node1/2
-
-# 6. Check it
-python3 tests/e2e/run_e2e.py             # end-to-end checks (creates and cleans up test data)
+deploy/scripts/deploy-dev.sh          # sync, create .env (prints the admin password once), build, start
+deploy/scripts/deploy-nodes-dev.sh    # node agents on hc-node1/2
+python3 tests/e2e/run_e2e.py          # 51 end-to-end checks
 ```
-
-Dashboard: `http://<hc-primary-ip>`. The admin password is in `~/homecloud/deploy/.env` on `hc-primary`.
-Re-run `deploy-dev.sh` / `deploy-nodes-dev.sh` after code changes. `multipass delete --purge <name>` removes a VM permanently.
-
-Notes:
-- cloud-init creates the user `hcadmin` (SSH key only, no password login) and enables UFW (SSH rate-limited from private ranges; 80/443 and node port 8700 from `HC_VM_SUBNET` only). A wrong `HC_VM_SUBNET` locks you out of the VMs.
-- The SSH config reuses one connection per host so scripts stay under the firewall's SSH rate limit.
-- Don't run other hypervisors' VMs (VirtualBox etc.) at the same time.
+Dashboard: `http://<hc-primary-ip>`. Re-run the two deploy scripts after changes. A wrong `HC_VM_SUBNET` locks you out of the VMs (the firewall only allows that subnet). Don't run other hypervisors at the same time.
 
 ---
 
-## 2. Production: the Dell server
-
-> **The existing HDD is never formatted, repartitioned or written to by HomeCloud.** Unplug it while installing the OS. Back up its important data elsewhere if at all possible.
-
-### 2.1 Install Ubuntu Server
-1. Ubuntu Server 26.04 LTS **amd64** on the internal SSD (HDD unplugged). Hostname `hc-primary`, user `hcadmin`, enable OpenSSH and import your public key.
-2. After first boot:
-   ```bash
-   sudo apt update && sudo apt full-upgrade -y
-   sudo apt install -y ufw avahi-daemon libnss-mdns unattended-upgrades
-   # Optional: key-only SSH (after `ssh-copy-id` works). Name it 10-…: sshd uses the FIRST value it
-   # reads, and the installer's 50-cloud-init.conf may allow passwords.
-   #   printf 'PasswordAuthentication no\nKbdInteractiveAuthentication no\nPermitRootLogin no\n' | sudo tee /etc/ssh/sshd_config.d/10-homecloud.conf
-   #   sudo sshd -t && sudo systemctl restart ssh
-   # Firewall: your LAN subnet (see `ip -4 a`). Add the rule, check it, then enable.
-   sudo ufw default deny incoming && sudo ufw allow from <LAN-SUBNET> to any port 22,80,443 proto tcp
-   sudo ufw show added && sudo ufw --force enable
-   # Keep running with the lid closed
-   sudo sed -i 's/^#\?HandleLidSwitch=.*/HandleLidSwitch=ignore/; s/^#\?HandleLidSwitchExternalPower=.*/HandleLidSwitchExternalPower=ignore/' /etc/systemd/logind.conf
-   sudo systemctl restart systemd-logind
-   ```
-3. Set a BIOS battery charge limit if available; give the Dell a DHCP reservation on the router. Prefer Ethernet; use a powered USB hub for the HDD and phones.
-
-### 2.2 Inspect and mount the HDD (read-only first)
-```bash
-lsblk -o NAME,SIZE,FSTYPE,LABEL,UUID,MOUNTPOINTS      # note the filesystem (ext4 / ntfs / exfat) and UUID
-sudo mkdir -p /mnt/hdd && sudo mount -o ro UUID=<uuid> /mnt/hdd && df -h /mnt/hdd
-```
-NTFS: if Windows wasn't shut down cleanly, fix it in Windows; never run `ntfsfix` blindly.
-
-Decide where **new** uploaded files live:
-- **Option A (recommended): SSD.** The HDD stays read-only forever. Managed data is limited by SSD free space.
-- **Option B: HDD folder** `/mnt/hdd/homecloud/`. Uses HDD space; the host mount becomes read-write (the backend's view of existing data stays read-only). ext4 or NTFS only.
-
-Permanent mount in `/etc/fstab` (option B: `rw` instead of `ro`). The backend runs as uid 10001; for NTFS/exFAT add `uid=0,gid=10001,dmask=0027,fmask=0137` so it can read:
-```text
-UUID=<uuid>  /mnt/hdd  <ext4|ntfs3|exfat>  ro,nofail,noatime,x-systemd.device-timeout=10  0  2
-```
-Make Docker wait for the disk:
-```bash
-sudo mkdir -p /etc/systemd/system/docker.service.d
-printf '[Unit]\nRequiresMountsFor=/mnt/hdd\n' | sudo tee /etc/systemd/system/docker.service.d/hdd.conf
-sudo systemctl daemon-reload
-```
-If the HDD is missing the backend refuses to start rather than silently using an empty folder. After replugging: `docker compose ... restart backend`.
-
-### 2.3 Deploy
-```bash
-git clone <this repo> ~/homecloud && cd ~/homecloud
-sudo bash deploy/scripts/install-docker.sh && newgrp docker
-HC_HDD_HOST_PATH=/mnt/hdd HC_NODE_ALLOWED_NETWORKS=172.31.250.1/32 \
-  bash deploy/scripts/gen-env.sh                 # creates deploy/.env (mode 600), prints the admin password once
-
-# Option A
-docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
-
-# Option B
-sudo install -d -o 10001 -g 10001 -m 0700 /mnt/hdd/homecloud/spool
-sudo install -d -m 0755 /mnt/hdd/homecloud/seaweedfs
-printf 'HC_SEAWEED_HOST_DIR=/mnt/hdd/homecloud/seaweedfs\nHC_UPLOAD_SPOOL_HOST_DIR=/mnt/hdd/homecloud/spool\n' >> deploy/.env
-docker compose -f deploy/compose.yaml -f deploy/compose.dell-hdd.yaml --env-file deploy/.env up -d --build
-```
-Open `http://<dell-ip>` (or `http://hc-primary.local`) and log in as `admin`.
-
-**Important**
-- **Never run `docker compose down -v`.** It deletes the volumes holding the database (and, in option A, every stored file). Don't change `POSTGRES_PASSWORD` after the first start.
-- `HC_NODE_ALLOWED_NETWORKS=172.31.250.1/32` accepts only phones that come through the ADB bridge (section 3); it stops a registered node from pointing the server at other internal addresses.
-- Then check it from your Mac: `python3 tests/e2e/smoke_prod.py --base http://<dell-ip> --no-upload` (asks for the admin password; read-only). Once a phone is connected, run it without `--no-upload`: it uploads one test file, checks the phone copy and removes it again.
-- Database migrations run automatically when the backend starts.
-- To update: `git pull` and rerun the same `docker compose ... up -d --build`.
-
----
-
-## 3. Phones as storage nodes (USB + ADB)
-
-Target phones: **Samsung Galaxy M31 (SM-M315F**, Exynos 9611, Android 12) and **vivo V25 5G (V2202**, Dimensity 900, Android 12 → 15), on **stock Android, debloated, no root**. vivo bootloaders can't be unlocked and Ubuntu Touch on the M31 is only an unofficial alpha, so both stay on Android. Each phone stays plugged into the Dell (powered USB hub). All HomeCloud traffic goes through the USB cable via ADB; the phones only need Wi-Fi once, to install Termux packages.
-
-Security note: the ADB server on the Dell (localhost:5037) gives any local user a shell on the phones, and `adb reverse` exposes the Dell's port 80 to apps on the phone. Fine for a single-admin Dell and debloated phones with no other apps.
-
-```
- phone  agent 127.0.0.1:8700  <── adb forward ──  Dell 127.0.0.1:18701 <── socat ── 172.31.250.1:8701 <── backend/worker
- phone  127.0.0.1:8080  ── adb reverse ──>  Dell :80 (Caddy)  ──> backend           (registration, heartbeats)
-```
-The Dell service `hc-adb-bridge` keeps these links alive and re-creates them within seconds after a replug or a phone reboot. (USB tethering is not used: Android 11+ picks a new random address range for it after reconnects.)
-
-### 3.1 Install the ADB bridge on the Dell (once)
-```bash
-cd ~/homecloud && sudo bash deploy/adb-bridge/install-adb-bridge.sh
-```
-It installs `adb` and `socat`, creates the service user `hcadb`, the service `hc-adb-bridge`, the config `/etc/homecloud/phones.conf`, and a UFW rule that lets the containers reach the relays on the `hc-nodes` Docker bridge. Use `sudo -u hcadb adb ...` for manual ADB commands on the Dell (one ADB server, one authorised key).
-
-### 3.2 Prepare each phone (one at a time)
-1. **Back up** anything personal, then **factory reset**. Skip Google/Samsung account sign-in where possible. Then: **Screen lock = None** (Termux:Boot only starts the agent after the first unlock, so a locked phone that rebooted would stay offline), and turn off automatic system updates / scheduled auto-restart.
-2. **Developer options:** Samsung: Settings → About phone → Software information → tap *Build number* 7 times. vivo: Settings → About phone → tap *Software version* 7 times. Then in Developer options: **USB debugging** on, **Disable adb authorization timeout** on (if present). On Android 14+ (the V25 after updates): also **Disable child process restrictions** on.
-3. Plug the phone into the Dell, unlock it, tap **"Always allow from this computer"**, then on the Dell:
-   ```bash
-   sudo -u hcadb adb devices          # shows SERIAL  device
-   ```
-4. **Check and debloat** with `deploy/phones/prepare-phone.sh` (run on the Dell, from `~/homecloud`):
-   ```bash
-   deploy/phones/prepare-phone.sh SERIAL info               # model, Android version, battery, storage
-   deploy/phones/prepare-phone.sh SERIAL save-packages      # full app list → file (send it for review to extend the lists)
-   deploy/phones/prepare-phone.sh SERIAL debloat            # dry run: what would be removed
-   deploy/phones/prepare-phone.sh SERIAL debloat --apply    # remove (falls back to "disable" where vivo refuses); writes a log
-   deploy/phones/prepare-phone.sh SERIAL restore phone-SERIAL-debloat-<time>.log   # undo
-   ```
-   The lists (`deploy/phones/lists/`) are conservative: Google/third-party apps plus optional Samsung/vivo apps only; launcher, settings, phone, SMS, camera, Play services and vivo iManager are never touched. Removal is for the phone's user only (a factory reset or `restore` brings everything back). Install no other apps: node data lives on shared storage.
-5. **Termux:** install **Termux** and **Termux:Boot** from F-Droid (not the Play Store), e.g. download the two APKs into `/tmp` on the Dell and `sudo -u hcadb adb -s SERIAL install /tmp/<file>.apk` (confirm on the phone screen if asked). Open Termux:Boot once. Connect Wi-Fi temporarily, then in Termux:
-   ```sh
-   pkg update && pkg upgrade && pkg install python nano
-   termux-setup-storage
-   ```
-   Afterwards forget the Wi-Fi network (Settings → Wi-Fi) and leave mobile data off.
-6. **Agent:** on the Dell, push the agent with a filled-in config (name, port and the enrollment token from `deploy/.env`, never printed):
-   ```bash
-   deploy/phones/push-agent.sh SERIAL hc-phone-m31 8701       # second phone: hc-phone-v25 8702
-   ```
-   Then in Termux: `sh /sdcard/Download/hc-setup/setup.sh`. It installs the agent in `~/hc-node-agent`, the config in `~/.config/hc-node-agent/agent.env` (mode 600) and the Termux:Boot script, then deletes the pushed copy. Re-run both to update the agent later.
-7. **Register the phone on the Dell** with the same port:
-   ```bash
-   echo "SERIAL 8701" | sudo tee -a /etc/homecloud/phones.conf     # second phone: 8702 (ports 8701-8799, unique)
-   journalctl -u hc-adb-bridge -f                                  # "reverse", "forward" and "relay" lines appear
-   ```
-   If the log says `unauthorized`, accept the prompt on the phone; `no permissions`, replug the cable; `not connected`, check the cable and that USB debugging is on.
-8. **Test, then start on boot** (in Termux):
-   ```sh
-   cd ~/hc-node-agent && python -m hc_node_agent --env-file ~/.config/hc-node-agent/agent.env   # foreground test; Ctrl-C when the node shows online
-   ~/.termux/boot/start-hc-node-agent.sh                       # start in the background (setup.sh installed it)
-   ```
-9. **Keep Android from killing it** (after Termux is installed), on the Dell:
-   ```bash
-   deploy/phones/prepare-phone.sh SERIAL background
-   ```
-   It turns off battery optimisation for Termux and Termux:Boot, allows background running, lifts Android 12/13's "phantom process" limit (Android 14+: it tells you to use the Developer option from step 2), and prints the remaining Samsung/vivo settings to tap: Samsung: remove Termux from Sleeping / Deep sleeping apps. vivo: Background power consumption → Allow, iManager → Auto-start on. Set a charge limit if offered (Samsung *Protect battery* 85%).
-
-The phone appears on the dashboard's **Nodes** page; it is marked offline after ~30 s without heartbeats. Then run `tests/e2e/smoke_prod.py` (section 2.3). To update the agent: push the new `node-agent/`, replace `~/hc-node-agent`, and run `pkill -f hc_node_agent` (the boot script restarts it).
-
-Ubuntu/Debian nodes (as in the rehearsal) use `node-agent/deploy/install-ubuntu.sh`:
-```bash
-sudo HC_NODE_NAME=hc-node1 HC_PRIMARY_URL=http://hc-primary.local ./deploy/install-ubuntu.sh --token-stdin <<<"$TOKEN"
-```
-
----
-
-## 4. Configuration
-
-All server settings are `HC_*` environment variables in `deploy/.env` (secrets; created by `gen-env.sh`) and optionally `deploy/tuning.env` (non-secret tuning shared with the worker; see `deploy/tuning.env.example`). Both files are gitignored. Most useful:
-
-| Variable | Default | Purpose |
-|---|---|---|
-| `HC_ADMIN_USERNAME` / `HC_ADMIN_PASSWORD` | `admin` / generated | First admin account (created when no users exist) |
-| `HC_NODE_ENROLL_TOKEN` | generated | Shared secret phones use to register |
-| `HC_HDD_HOST_PATH` | `/srv/hc-hdd-sim` | Host path of the HDD, mounted read-only |
-| `HC_NODE_ALLOWED_NETWORKS` | empty | CIDRs node addresses must be in (Dell with ADB phones: `172.31.250.1/32`) |
-| `HC_NODES_SUBNET` / `HC_NODES_GATEWAY` | `172.31.250.0/24` / `.1` | Docker network to the nodes; the gateway is where ADB relays listen. Change only on a clash with your LAN (and in `/etc/homecloud/adb-bridge.env`) |
-| `HC_REPLICATION_TARGET` | `1` | Phone copies per file |
-| `HC_MAX_UPLOAD_BYTES` | 2 GiB | Upload size limit |
-| `HC_NODE_TIMEOUT_SECONDS` | `30` | Base node timeout; transfers and verification add time per MiB |
-| `HC_ENABLE_API_DOCS` | `false` | Serve `/api/docs` |
-
-The complete list, with defaults, is `Settings` in `backend/app/config.py` (server) and `Config` in `node-agent/hc_node_agent/config.py` (node agent); `node-agent/deploy/agent.env.example` documents the node settings.
-
-## 5. Operations
-
-- **Nightly database backup:** the database is the catalogue (names, folders, which phone holds which copy); without it the stored blobs are unnamed. Install once on the Dell:
-  ```bash
-  sudo bash deploy/scripts/install-backup-timer.sh
-  sudo systemctl start hc-db-backup && sudo journalctl -u hc-db-backup -n 20 --no-pager   # test run
-  ```
-  Every night at ~03:00 (or at the next boot if the Dell was off) it writes `/var/backups/homecloud/homecloud-db-<UTC time>.sql.gz` (keeps 14) and copies it to each connected phone in `/sdcard/HomeCloud-db-backups` (keeps 7), so a copy survives the SSD. A missing phone only logs a warning. Check: `systemctl list-timers hc-db-backup.timer` and `sudo ls -l /var/backups/homecloud`. Also keep a copy of `deploy/.env` somewhere safe.
-- **Restore the database** (replaces the current catalogue with the dump):
-  ```bash
-  cd ~/homecloud; DC="sudo docker compose -f deploy/compose.yaml --env-file deploy/.env"
-  $DC stop backend worker
-  sudo gunzip -c /var/backups/homecloud/homecloud-db-<time>.sql.gz | $DC exec -T postgres psql -q -v ON_ERROR_STOP=1 -U homecloud -d homecloud
-  $DC start backend worker
-  ```
-  From a phone copy: `sudo -u hcadb adb -s SERIAL pull /sdcard/HomeCloud-db-backups/homecloud-db-<time>.sql.gz /tmp/` first. Files uploaded after the dump are not in it.
-- **Logs:** `docker compose -f deploy/compose.yaml --env-file deploy/.env logs -f backend worker`.
-- **Nodes:** *Revoke* on the Nodes page blocks a phone until an admin *Approves* it again.
-- **Access:** LAN only, plain HTTP. Never port-forward on the router; use a VPN (Tailscale/WireGuard) for remote access.
-
-## 6. Development and tests
+## 7. Development and tests
 
 ```bash
 backend/scripts/test.sh                  # backend tests (throwaway PostgreSQL in Docker)
 backend/scripts/test.sh -m seaweed       # SeaweedFS integration tests
 (cd backend && uv run ruff check .)
 (cd node-agent && python3 -m unittest discover -s tests)
-(cd frontend && npm ci && npm run lint && npx tsc --noEmit && npm run build)
+(cd frontend && npm ci && npm run lint && npm run typecheck && npm run build)
 python3 tests/e2e/run_e2e.py             # against the Multipass rehearsal
+python3 tests/e2e/smoke_prod.py --base http://<laptop-ip> --user <admin>   # safe on the real server
 ```
 
-## Known limitations
-
-No off-site backups of file contents yet (nightly database dumps go to the Dell and the phones), no monitoring or alerts, no HTTPS, a single admin account. The ADB bridge was rehearsed with SSH tunnels standing in for ADB; it has not yet run with real phones.
+**Limitations:**
+- Plain HTTP and a single admin account.
+- No monitoring or alerts.
+- File contents have no off-site backup: their copies are the laptop's SSD and the phones.
+- The existing hard disk's files have no second copy at all.

@@ -1,4 +1,4 @@
-"""Verification review fixes (contract v1.2): H1, H2, M3, M4, M5, L1, L2, L4."""
+"""Verification hardening: transfer leases, verify back-off, permanent failures, re-PUT repair."""
 
 from __future__ import annotations
 
@@ -63,7 +63,7 @@ def _timed(fn):
     return r, time.monotonic() - t
 
 
-# ----------------------------------------------------------------- H1: no locks across PUT
+# ----------------------------------------------------------------- no locks across PUT
 
 
 def test_slow_put_does_not_block_heartbeat_or_revoke(app, client, settings, blobstore,
@@ -155,7 +155,7 @@ def test_heartbeat_gives_up_on_lock_with_503(app, client, settings, make_node):
     assert _hb(client, node).status_code == 200
 
 
-# ----------------------------------------------------------------- H2: JSON body limits
+# ----------------------------------------------------------------- JSON body limits
 
 
 def test_json_body_content_length_over_limit_is_413(anon, settings):
@@ -194,7 +194,7 @@ def test_small_json_still_works(client):
     assert client.get("/api/nodes").status_code == 200
 
 
-# ----------------------------------------------------------------- M3: verify timeout
+# ----------------------------------------------------------------- verify timeout
 
 
 def test_verify_timeout_scales_with_size():
@@ -259,7 +259,7 @@ def test_priority_verify_backs_off_after_timeout(app, client, settings, blobstor
     assert row.verify_priority is False
 
 
-# ----------------------------------------------------------------- M4: keep copy if primary lost
+# ----------------------------------------------------------------- keep copy if primary lost
 
 
 def test_corrupt_replica_kept_while_primary_unreadable(client, make_node, worker, blobstore,
@@ -281,7 +281,7 @@ def test_corrupt_replica_kept_while_primary_unreadable(client, make_node, worker
     assert db.scalars(select(PendingBlobDelete)).all() == []
 
 
-# ----------------------------------------------------------------- M5: approve keeps it listed
+# ----------------------------------------------------------------- approve keeps it listed
 
 
 def test_approved_node_stays_listed_until_it_registers(client, make_node, worker):
@@ -307,7 +307,7 @@ def test_approved_node_stays_listed_until_it_registers(client, make_node, worker
     assert client.get(f"/api/files/{f['id']}").json()["replicas"][0]["status"] == "stored"
 
 
-# ----------------------------------------------------------------- L1: failed retries
+# ----------------------------------------------------------------- failed retries
 
 
 def test_failed_retry_does_not_over_replicate(client, make_node, worker, db):
@@ -349,7 +349,7 @@ def test_permanent_rejection_not_retried_on_timer(client, make_node, worker, db,
     assert _rows(db)[0].status == "stored"
 
 
-# ----------------------------------------------------------------- L2: DNS pinning
+# ----------------------------------------------------------------- DNS pinning
 
 
 def test_pinned_transport_connects_to_checked_ip_keeping_host():

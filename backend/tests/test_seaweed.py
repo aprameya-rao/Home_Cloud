@@ -91,7 +91,7 @@ def test_health_false_when_unreachable():
 
 
 def test_range_read(filer_url):
-    """Contract 5.7: the primary copy is read with a filer Range GET."""
+    """the primary copy is read with a filer Range GET."""
     store = SeaweedFilerBlobStore(filer_url, "/homecloud/files")
     key = str(uuid.uuid4())
     data = os.urandom(2 * 1024 * 1024 + 77)

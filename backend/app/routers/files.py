@@ -380,7 +380,7 @@ def get_content(
 
 def _verified_stream(f: File, node: Node, reader, client, factory, node_clients,  # noqa: ANN001, ANN202
                      blobstore, settings):  # noqa: ANN001
-    """Hash a node replica while streaming it (contract 5.5).
+    """Hash a node replica while streaming it.
 
     The last chunk is held back until the whole body has been hashed; on a size or hash
     mismatch the replica is marked missing and an exception aborts the response, so the
@@ -415,7 +415,7 @@ def _verified_stream(f: File, node: Node, reader, client, factory, node_clients,
 def replicate(
     file_id: str, request: Request, user: AdminUser, db: DB, settings: SettingsDep
 ) -> FileOut:
-    """Admin (contract 5.4): re-pend this file's failed/missing replicas now."""
+    """Admin: re-pend this file's failed/missing replicas now."""
     f = load_file(db, file_id, lock=True)
     repended = request_replication(db, f)
     active = sum(1 for r in f.replicas if r.status in ACTIVE_REPLICA_STATUSES

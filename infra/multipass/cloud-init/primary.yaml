@@ -1,5 +1,5 @@
 #cloud-config
-# HomeCloud primary server (Phase 0/1 baseline). Template: render with ../render.sh.
+# HomeCloud primary server for the Multipass rehearsal. Template: render with ../render.sh.
 hostname: __HC_HOSTNAME__
 manage_etc_hosts: true
 timezone: UTC
@@ -11,7 +11,7 @@ users:
     groups: [sudo]
     shell: /bin/bash
     lock_passwd: true
-    sudo: "ALL=(ALL) NOPASSWD:ALL"   # dev only; revisit in Phase 11
+    sudo: "ALL=(ALL) NOPASSWD:ALL"   # rehearsal VMs only
     ssh_authorized_keys:
       - __HC_SSH_PUBKEY__
 

@@ -1,4 +1,4 @@
-"""Pure path/name validation helpers (contract section 1.3 and 1.4).
+"""Pure path/name validation helpers.
 
 Managed folders and HDD paths share the same normalised form:
 ``/`` or ``/seg1/seg2`` -- leading slash, no trailing slash, no empty, ``.`` or ``..``

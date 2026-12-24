@@ -1,4 +1,4 @@
-"""HTTP client for the node agent ``/v1`` API (contract section 3)."""
+"""HTTP client for the node agent ``/v1`` API."""
 
 from __future__ import annotations
 
@@ -213,7 +213,7 @@ def make_node_client_factory(settings: Any = None, timeout: float | None = None
     """Return ``factory(node) -> NodeClient`` using the node's stored bearer token.
 
     With ``settings``, the node's ``base_url`` is re-checked against the host policy
-    (contract 5.1) before every client is built; a refused URL raises ``NodeUnavailable``.
+    before every client is built; a refused URL raises ``NodeUnavailable``.
     With ``HC_NODE_ALLOWED_NETWORKS`` set, a host name is resolved once, every address is
     checked, and the client connects to the checked address (DNS pinning).
     """

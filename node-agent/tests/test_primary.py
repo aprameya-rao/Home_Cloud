@@ -23,7 +23,7 @@ ENROLL = "enroll-secret"
 
 
 class FakePrimary:
-    """Minimal implementation of the node-facing API (contract section 2)."""
+    """Minimal implementation of the node-facing API."""
 
     def __init__(self) -> None:
         self.lock = threading.Lock()

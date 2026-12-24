@@ -39,7 +39,7 @@ def _node_id(node_id: str) -> uuid.UUID:
 @router.delete("/{node_id}", status_code=204)
 def deregister(node_id: str, request: Request, user: AdminUser, db: DB, settings: SettingsDep
                ) -> Response:
-    """Revoke (contract 5.2): token dropped, replicas missing, register refused (403)."""
+    """Revoke: token dropped, replicas missing, register refused (403)."""
     set_lock_timeout(db, settings.lock_timeout_seconds)
     node = db.scalar(
         select(Node).where(Node.id == _node_id(node_id), Node.revoked_at.is_(None))

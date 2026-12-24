@@ -1,4 +1,4 @@
-"""Node ``base_url`` validation (contract 5.1): SSRF guard for URLs the primary will call."""
+"""Node ``base_url`` validation: SSRF guard for URLs the primary will call."""
 
 from __future__ import annotations
 

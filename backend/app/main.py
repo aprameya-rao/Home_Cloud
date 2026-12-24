@@ -57,7 +57,7 @@ class HomeCloudMiddleware:
 
     * CSRF: non-GET/HEAD requests under ``/api`` (except ``/api/node-agent/``) must carry
       ``X-HomeCloud: 1``.
-    * ``POST /api/files`` (contract 5.9): the session cookie is validated before any of the
+    * ``POST /api/files``: the session cookie is validated before any of the
       body is read (``401``), an oversized ``Content-Length`` is refused up front, and the
       body is counted as it is received (``413`` past the limit, also for chunked bodies).
     * Every other request (JSON APIs, including the unauthenticated login and node-agent

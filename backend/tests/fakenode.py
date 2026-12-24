@@ -1,4 +1,4 @@
-"""A small in-memory implementation of the node agent /v1 API (contract section 3)."""
+"""A small in-memory implementation of the node agent /v1 API."""
 
 from __future__ import annotations
 

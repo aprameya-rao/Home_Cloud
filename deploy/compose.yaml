@@ -1,6 +1,5 @@
-# HomeCloud — Docker Compose deployment (Multipass hc-primary and, later, the Dell).
+# HomeCloud — Docker Compose deployment (the Dell, and the Multipass rehearsal VM).
 # Usage (on the server): docker compose -f deploy/compose.yaml --env-file deploy/.env up -d --build
-# Dell with managed data on the HDD: add  -f deploy/compose.dell-hdd.yaml
 #
 # Safety:
 # - Only Caddy publishes a port. Everything else is internal.

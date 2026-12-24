@@ -10,7 +10,6 @@
 *.ovf
 *.vbox
 *.vbox-prev
-VirtualBox VMs/
 
 # Environment and secrets
 .env

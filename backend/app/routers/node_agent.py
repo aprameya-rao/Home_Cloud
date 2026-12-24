@@ -1,4 +1,4 @@
-"""Node-facing API (contract section 2). Bearer-token auth, no cookies, no CSRF header."""
+"""Node-facing API. Bearer-token auth, no cookies, no CSRF header."""
 
 from __future__ import annotations
 

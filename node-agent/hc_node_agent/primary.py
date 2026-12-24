@@ -21,7 +21,7 @@ log = logging.getLogger("hc_node_agent.primary")
 
 REQUEST_TIMEOUT = 10.0
 MAX_BACKOFF = 60.0
-# Contract 5.2: after "403 node revoked" on register, wait at least this long between attempts.
+# after "403 node revoked" on register, wait at least this long between attempts.
 REVOKED_BACKOFF = 600.0
 
 
@@ -190,7 +190,7 @@ class PrimaryClient(threading.Thread):
         return self.config.heartbeat_seconds
 
     def _on_revoked(self, exc: PrimaryError) -> float:
-        """403 on register: the node was revoked by an admin (contract 5.2). Keep serving
+        """403 on register: the node was revoked by an admin. Keep serving
         (the primary may still read blobs once it re-approves us) but only retry rarely."""
         self.revoked = True
         self._reachable = True  # the primary answered

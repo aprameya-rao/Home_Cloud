@@ -1,4 +1,4 @@
-"""Request/response models (contract sections 1 and 2) and ORM -> API converters."""
+"""Request/response models and ORM -> API converters."""
 
 from __future__ import annotations
 
@@ -179,7 +179,7 @@ class StatsIn(BaseModel):
 
 
 def _validate_base_url(v: str) -> str:
-    """Syntax only (contract 5.1); the host policy needs settings and runs in the router."""
+    """Syntax only; the host policy needs settings and runs in the router."""
     try:
         return normalize_base_url(v)
     except NodeUrlError as e:

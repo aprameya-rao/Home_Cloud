@@ -11,7 +11,7 @@ users:
     groups: [sudo]
     shell: /bin/bash
     lock_passwd: true
-    sudo: "ALL=(ALL) NOPASSWD:ALL"   # dev only; revisit in Phase 11
+    sudo: "ALL=(ALL) NOPASSWD:ALL"   # rehearsal VMs only
     ssh_authorized_keys:
       - __HC_SSH_PUBKEY__
 

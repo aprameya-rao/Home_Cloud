@@ -331,7 +331,7 @@ class NodeRequestHandler(BaseHTTPRequestHandler):
 
         body = _BodyReader(self.rfile)
         with store.sha_lock(sha):
-            # Read and verify the body *before* re-hashing any stored copy (contract 5.6):
+            # Read and verify the body *before* re-hashing any stored copy:
             # hashing a large blob first on a slow device would stall the upload past the
             # client's write timeout. The body goes to a temp file so that a damaged copy
             # can then be replaced with it.

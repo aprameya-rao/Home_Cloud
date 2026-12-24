@@ -1,4 +1,4 @@
-"""Review fixes, replication side (contract 5.3-5.6, findings 1, 3, 7, 8, 9, 13)."""
+"""Review fixes, replication side."""
 
 import threading
 import time
@@ -39,7 +39,7 @@ def _no_sample(worker):
     worker._last_verify = time.monotonic()  # suppress the periodic sample in this tick
 
 
-# ----------------------------------------------------------------- finding 1: bit rot loop
+# ----------------------------------------------------------------- bit rot loop
 
 
 def test_verify_corrupt_deletes_blob_then_repairs(client, make_node, worker, db):
@@ -93,7 +93,7 @@ def test_corrupt_blob_delete_failure_repaired_by_put(client, make_node, worker, 
     assert db.scalars(select(PendingBlobDelete)).all() == []  # needed again: dropped
 
 
-# ----------------------------------------------------------------- finding 2: fallback
+# ----------------------------------------------------------------- fallback
 
 
 def test_fallback_hash_mismatch_aborts_and_marks_missing(client, make_node, worker, blobstore,
@@ -138,7 +138,7 @@ def test_fallback_ignores_range(client, make_node, worker, blobstore):
     assert r.status_code == 200 and r.content == data
 
 
-# ----------------------------------------------------------------- finding 3a: failed retry
+# ----------------------------------------------------------------- failed retry
 
 
 def test_failed_replica_retried_after_interval(client, make_node, worker, db, clean_db):
@@ -206,7 +206,7 @@ def test_admin_replicate_endpoint(client, make_node, worker, db):
     assert client.post(f"/api/files/{uuid.uuid4()}/replicate").status_code == 404
 
 
-# ----------------------------------------------------------------- finding 3b: reconcile
+# ----------------------------------------------------------------- reconcile
 
 
 def test_reconcile_skips_files_without_candidates(client, make_node, worker, db, clean_db,
@@ -247,7 +247,7 @@ def test_reconcile_uses_constant_queries(client, make_node, worker, db, settings
     assert added == 25 and count < 12
 
 
-# ----------------------------------------------------------------- finding 7: re-verify
+# ----------------------------------------------------------------- re-verify
 
 
 def test_reregister_triggers_priority_reverify(client, make_node, worker, db):
@@ -298,7 +298,7 @@ def test_priority_replicas_verified_before_sample(client, make_node, worker, db,
     assert a  # untouched
 
 
-# ----------------------------------------------------------------- finding 8: purge race
+# ----------------------------------------------------------------- purge race
 
 
 def test_purge_keeps_blob_needed_by_pending_replica(client, make_node, worker, db):
@@ -344,7 +344,7 @@ def test_purge_waits_for_blob_lock(client, make_node, worker, db):
     assert result["r"].status_code == 204 and a["sha256"] not in node.blobs
 
 
-# ----------------------------------------------------------------- finding 9: tombstones
+# ----------------------------------------------------------------- tombstones
 
 
 def test_purge_with_node_down_queues_delete(client, make_node, worker, db, clean_db):
@@ -406,7 +406,7 @@ def test_queued_delete_dropped_when_blob_needed_again(client, make_node, worker,
     assert db.scalars(select(PendingBlobDelete)).all() == []
 
 
-# ----------------------------------------------------------------- finding 13: worker
+# ----------------------------------------------------------------- worker
 
 
 def test_verify_timeout_advances_sample(client, make_node, worker, db, settings):

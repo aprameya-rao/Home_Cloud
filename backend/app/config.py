@@ -39,9 +39,9 @@ class Settings(BaseSettings):
     replica_max_attempts: int = Field(default=10, ge=1)
     verify_interval_seconds: int = Field(default=300, ge=1)
     verify_sample_size: int = Field(default=5, ge=0)
-    # Priority re-verifications (contract 5.3) done per worker tick.
+    # Priority re-verifications done per worker tick.
     verify_priority_batch: int = Field(default=50, ge=1)
-    # Failed replicas are retried after this long (contract 5.4).
+    # Failed replicas are retried after this long.
     replica_failed_retry_seconds: int = Field(default=3600, ge=1)
     # Per-node time budget for transfers within one worker tick (fairness between nodes).
     worker_node_budget_seconds: float = Field(default=60, gt=0)
@@ -66,12 +66,12 @@ class Settings(BaseSettings):
 
     # Where multipart uploads are spooled (empty = system temp dir).
     upload_tmp_dir: str = ""
-    # Names hidden (and unreachable) at the HDD root, comma-separated (contract 5.8).
+    # Names hidden (and unreachable) at the HDD root, comma-separated.
     hdd_hidden: str = "homecloud,lost+found,$RECYCLE.BIN,System Volume Information"
 
     enable_api_docs: bool = False
 
-    # Login throttling (contract 5.11).
+    # Login throttling.
     login_max_failures: int = Field(default=5, ge=1)
     login_ip_max_failures: int = Field(default=20, ge=1)
     login_window_seconds: int = Field(default=300, ge=1)

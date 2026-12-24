@@ -42,7 +42,7 @@ def constant_time_equals(a: str, b: str) -> bool:
 
 
 class LoginThrottle:
-    """In-process login throttle (contract 1.2, 5.11).
+    """In-process login throttle.
 
     Blocks after ``max_failures`` failures per (ip, username) or ``ip_max_failures`` failures
     per ip across all usernames, within ``window_seconds``.

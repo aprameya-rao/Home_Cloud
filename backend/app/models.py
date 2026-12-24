@@ -141,7 +141,7 @@ class Replica(Base):
     verify_attempted_at: Mapped[datetime | None] = mapped_column(
         DateTime(timezone=True), nullable=True
     )
-    # Verify before ordinary sampled replicas (contract 5.3).
+    # Verify before ordinary sampled replicas.
     verify_priority: Mapped[bool] = mapped_column(Boolean, default=False)
     # Verify attempts that timed out/failed in a row, and when to try again (back-off).
     verify_failures: Mapped[int] = mapped_column(Integer, default=0)

@@ -1,4 +1,4 @@
-# HomeCloud front door. HTTP only on the private network; TLS is Phase 11.
+# HomeCloud front door. Plain HTTP on the private home network only (no TLS yet).
 {
 	admin off
 	auto_https off

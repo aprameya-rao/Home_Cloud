@@ -1,4 +1,4 @@
-"""Read-only browsing of the existing HDD data (contract section 1.4)."""
+"""Read-only browsing of the existing HDD data."""
 
 from __future__ import annotations
 
