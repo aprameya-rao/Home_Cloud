@@ -75,11 +75,12 @@
     animation: none;
   }
 }
-@media (max-width: 640px) {
+@media (max-width: 820px) {
+  /* Above the mobile tab bar. */
   .panel {
     right: 0.5rem;
     left: 0.5rem;
-    bottom: 0.5rem;
+    bottom: calc(66px + env(safe-area-inset-bottom));
     width: auto;
   }
 }

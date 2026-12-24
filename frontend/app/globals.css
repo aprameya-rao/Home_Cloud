@@ -1,55 +1,32 @@
 /* HomeCloud dashboard — plain CSS, system fonts only (works offline on the LAN). */
 
 :root {
-  color-scheme: light dark;
-  --bg: #f5f6f8;
-  --surface: #ffffff;
-  --surface-2: #f0f2f5;
-  --border: #dde1e7;
-  --text: #1b1f24;
-  --muted: #5d6773;
-  --accent: #2563eb;
-  --accent-text: #ffffff;
-  --accent-soft: #e3ecfd;
-  --ok: #18794e;
-  --ok-soft: #dcf3e6;
-  --warn: #9a5b00;
-  --warn-soft: #fdf0d5;
-  --danger: #c22a2a;
-  --danger-soft: #fbe3e3;
-  --info: #3b5bdb;
-  --info-soft: #e5eafc;
-  --bar-bg: #e6e9ee;
-  --shadow: 0 1px 2px rgba(16, 24, 40, 0.06), 0 1px 3px rgba(16, 24, 40, 0.08);
+  /* One plain dark theme on black, on every device. */
+  color-scheme: dark;
+  --bg: #000000;
+  --surface: #0e0e0e;
+  --surface-2: #181818;
+  --border: #262626;
+  --text: #e8e8e8;
+  --muted: #8f8f8f;
+  --accent: #4f8ff7;
+  --accent-text: #000000;
+  --accent-soft: #11213b;
+  --ok: #4cc38a;
+  --ok-soft: #0f2a1d;
+  --warn: #f0b44c;
+  --warn-soft: #2e230c;
+  --danger: #f07171;
+  --danger-soft: #331414;
+  --info: #8ea6ff;
+  --info-soft: #161d38;
+  --bar-bg: #222222;
+  --shadow: none;
   --radius: 10px;
   --radius-sm: 6px;
-  --focus: 0 0 0 3px color-mix(in srgb, var(--accent) 40%, transparent);
+  --focus: 0 0 0 3px color-mix(in srgb, var(--accent) 45%, transparent);
   --font: system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
   --mono: ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
-}
-
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #0f1216;
-    --surface: #171b21;
-    --surface-2: #1f242c;
-    --border: #2c333d;
-    --text: #e6e9ee;
-    --muted: #98a2ae;
-    --accent: #5b8def;
-    --accent-text: #0b1020;
-    --accent-soft: #1c2a45;
-    --ok: #4cc38a;
-    --ok-soft: #133024;
-    --warn: #f0b44c;
-    --warn-soft: #3a2c10;
-    --danger: #f07171;
-    --danger-soft: #3d1a1a;
-    --info: #8ea6ff;
-    --info-soft: #1d2444;
-    --bar-bg: #2a313b;
-    --shadow: 0 1px 2px rgba(0, 0, 0, 0.4);
-  }
 }
 
 *,
@@ -561,16 +538,75 @@ dialog.dialog::backdrop {
 
 /* ---------- Mobile tweaks ---------- */
 
-@media (max-width: 640px) {
-  .table .hide-sm {
-    display: none;
+body {
+  -webkit-tap-highlight-color: transparent;
+}
+
+@media (hover: none) {
+  .table tbody tr:hover {
+    background: none;
   }
-  .table th,
-  .table td {
-    padding: 0.55rem 0.6rem;
+}
+
+@media (max-width: 640px) {
+  body {
+    font-size: 15.5px;
   }
   h1 {
     font-size: 1.3rem;
+  }
+  /* Finger-sized targets (~44 px). */
+  .btn {
+    min-height: 44px;
+    padding: 0.5rem 0.95rem;
+    font-size: 0.95rem;
+  }
+  .btn-sm {
+    min-height: 38px;
+    padding: 0.3rem 0.75rem;
+    font-size: 0.88rem;
+  }
+  /* 16 px inputs: iOS zooms the page into anything smaller on focus. */
+  .input {
+    min-height: 44px;
+    font-size: 16px;
+  }
+  .page-header {
+    margin-bottom: 0.9rem;
+  }
+  .toolbar > .btn {
+    flex: 1 1 auto;
+  }
+  .card {
+    padding: 0.9rem;
+  }
+  .table .hide-sm {
+    display: none;
+  }
+  /* Action buttons take only the width they need; the name gets the rest. */
+  .table .actions {
+    width: 1%;
+  }
+  .table th,
+  .table td {
+    padding: 0.75rem 0.65rem;
+  }
+  .table th {
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+  }
+  .crumbs a,
+  .crumbs span {
+    max-width: 9rem;
+  }
+  dialog.dialog,
+  dialog.dialog.wide {
+    width: calc(100vw - 1rem);
+    max-width: none;
+    max-height: calc(100dvh - 1rem);
+  }
+  .dialog-footer .btn {
+    flex: 1 1 auto;
   }
 }
 

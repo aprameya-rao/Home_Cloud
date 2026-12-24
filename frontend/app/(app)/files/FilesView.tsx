@@ -426,7 +426,9 @@ function FileTable({
             <th scope="col" className="hide-sm">
               Modified
             </th>
-            <th scope="col">Copies</th>
+            <th scope="col" className="hide-sm">
+              Copies
+            </th>
             <th scope="col" className="actions">
               <span className="visually-hidden">Actions</span>
             </th>
@@ -453,7 +455,9 @@ function FileTable({
                   <span className="truncate">{f.name}</span>
                 </button>
                 <div className={`${styles.mobileMeta} muted small`}>
-                  {formatBytes(f.size)} · {formatDate(f.updated_at)}
+                  <span className="nowrap">{formatBytes(f.size)}</span>
+                  <span className="nowrap">{formatDate(f.updated_at)}</span>
+                  <CopiesBadge file={f} />
                 </div>
               </td>
               {showFolder && (
@@ -465,7 +469,7 @@ function FileTable({
               )}
               <td className="num nowrap hide-sm">{formatBytes(f.size)}</td>
               <td className="nowrap muted hide-sm">{formatDate(f.updated_at)}</td>
-              <td>
+              <td className="hide-sm">
                 <CopiesBadge file={f} />
               </td>
               <td className="actions">

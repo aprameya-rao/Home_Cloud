@@ -105,13 +105,15 @@
   outline: none;
 }
 
-.menuButton {
+.tabbar {
   display: none;
 }
 
 @media (max-width: 820px) {
   .shell {
     grid-template-columns: minmax(0, 1fr);
+    /* Short pages must not stretch the header row. */
+    align-content: start;
   }
   .topbar {
     position: sticky;
@@ -120,34 +122,49 @@
     display: flex;
     align-items: center;
     justify-content: space-between;
-    padding: 0.5rem 0.75rem 0.5rem 1rem;
-    background: var(--surface);
+    gap: 0.75rem;
+    min-height: 52px;
+    padding: 0.4rem 0.75rem 0.4rem 1rem;
+    padding-top: calc(0.4rem + env(safe-area-inset-top));
+    background: var(--bg);
     border-bottom: 1px solid var(--border);
-  }
-  .menuButton {
-    display: inline-flex;
   }
   .sidebar {
     display: none;
-    position: fixed;
-    top: 53px;
-    left: 0;
-    right: 0;
-    z-index: 19;
-    height: auto;
-    max-height: calc(100vh - 53px);
-    overflow-y: auto;
-    border-right: none;
-    border-bottom: 1px solid var(--border);
-    box-shadow: var(--shadow);
-  }
-  .sidebar.open {
-    display: flex;
-  }
-  .sidebarBrand {
-    display: none;
   }
   .main {
-    padding-top: 1rem;
+    padding: 1rem 0.85rem calc(76px + env(safe-area-inset-bottom));
+  }
+  .tabbar {
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    z-index: 30;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    padding-bottom: env(safe-area-inset-bottom);
+    background: var(--bg);
+    border-top: 1px solid var(--border);
+  }
+  .tabbar a {
+    display: grid;
+    justify-items: center;
+    align-content: center;
+    gap: 0.15rem;
+    min-height: 58px;
+    color: var(--muted);
+    font-size: 0.72rem;
+    font-weight: 500;
+    -webkit-tap-highlight-color: transparent;
+  }
+  .tabbar a:hover {
+    text-decoration: none;
+  }
+  .tabbar a.tabActive {
+    color: var(--text);
+  }
+  .tabbar a.tabActive svg {
+    color: var(--accent);
   }
 }

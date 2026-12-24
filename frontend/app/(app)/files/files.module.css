@@ -20,7 +20,9 @@
 
 .search {
   position: relative;
-  width: min(100%, 16rem);
+  /* A fixed width: a % width inside the shrink-to-fit toolbar made it wrap on desktop. */
+  width: 16rem;
+  max-width: 100%;
 }
 .search input {
   padding-left: 2rem;
@@ -139,8 +141,33 @@
 }
 
 @media (max-width: 640px) {
+  /* The whole name cell is the tap target, not just the text. */
+  .nameLink,
+  .nameButton {
+    width: 100%;
+    min-height: 40px;
+  }
+  /* On phones the menu opens as a sheet above the tab bar, so the table edge can't clip it. */
+  .menuList {
+    position: fixed;
+    left: 0.5rem;
+    right: 0.5rem;
+    top: auto;
+    bottom: calc(66px + env(safe-area-inset-bottom));
+    min-width: 0;
+    padding: 0.4rem;
+    box-shadow: 0 -8px 30px rgba(0, 0, 0, 0.6);
+  }
+  .menuList button {
+    padding: 0.8rem 0.9rem;
+    font-size: 0.95rem;
+  }
   .mobileMeta {
-    display: block;
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.2rem 0.6rem;
+    margin-top: 0.15rem;
   }
   .name {
     width: auto;

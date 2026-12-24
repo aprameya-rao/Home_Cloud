@@ -4,7 +4,7 @@ import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { useEffect, useState, type ReactNode } from "react";
 import { api, ApiError, errorMessage, type UserOut } from "@/lib/api";
-import { IconCloud, IconDisk, IconFolder, IconHome, IconMenu, IconNodes, IconTrash, IconX } from "./Icons";
+import { IconCloud, IconDisk, IconFolder, IconHome, IconNodes, IconTrash } from "./Icons";
 import { UploadsProvider } from "./Uploads";
 import { UserContext } from "./UserContext";
 import styles from "./AppShell.module.css";
@@ -27,7 +27,6 @@ export function AppShell({ children }: { children: ReactNode }) {
   const pathname = usePathname();
   const [auth, setAuth] = useState<AuthState>({ status: "loading" });
   const [attempt, setAttempt] = useState(0);
-  const [menuOpen, setMenuOpen] = useState(false);
   const [loggingOut, setLoggingOut] = useState(false);
 
   useEffect(() => {
@@ -44,13 +43,6 @@ export function AppShell({ children }: { children: ReactNode }) {
       cancelled = true;
     };
   }, [attempt]);
-
-  // Close the mobile menu on navigation.
-  const [prevPath, setPrevPath] = useState(pathname);
-  if (prevPath !== pathname) {
-    setPrevPath(pathname);
-    setMenuOpen(false);
-  }
 
   const logout = async () => {
     setLoggingOut(true);
@@ -107,19 +99,12 @@ export function AppShell({ children }: { children: ReactNode }) {
               <IconCloud width={22} height={22} />
               <span>HomeCloud</span>
             </Link>
-            <button
-              type="button"
-              className={`btn btn-ghost ${styles.menuButton}`}
-              aria-expanded={menuOpen}
-              aria-controls="primary-nav"
-              onClick={() => setMenuOpen((o) => !o)}
-            >
-              {menuOpen ? <IconX /> : <IconMenu />}
-              <span className="visually-hidden">{menuOpen ? "Close menu" : "Open menu"}</span>
+            <button type="button" className="btn btn-sm" onClick={logout} disabled={loggingOut}>
+              {loggingOut ? "Signing out…" : "Sign out"}
             </button>
           </header>
 
-          <aside className={`${styles.sidebar} ${menuOpen ? styles.open : ""}`}>
+          <aside className={styles.sidebar}>
             <Link href="/" className={`${styles.brand} ${styles.sidebarBrand}`}>
               <IconCloud width={22} height={22} />
               <span>HomeCloud</span>
@@ -155,6 +140,19 @@ export function AppShell({ children }: { children: ReactNode }) {
           <main id="main" className={styles.main} tabIndex={-1}>
             {children}
           </main>
+
+          {/* Phones: a fixed tab bar instead of the sidebar. */}
+          <nav className={styles.tabbar} aria-label="Primary (mobile)">
+            {NAV.map(({ href, label, icon: Icon }) => {
+              const active = isActive(pathname, href);
+              return (
+                <Link key={href} href={href} className={active ? styles.tabActive : undefined} aria-current={active ? "page" : undefined}>
+                  <Icon width={22} height={22} />
+                  <span>{label}</span>
+                </Link>
+              );
+            })}
+          </nav>
         </div>
       </UploadsProvider>
     </UserContext.Provider>
