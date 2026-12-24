@@ -28,7 +28,8 @@ install -m 640 -g hcadb "$latest" "$stage/"
 file="$stage/$(basename "$latest")"
 
 # Same HOME as the bridge service, so a (re)started ADB server uses the phones' authorised key.
-adb() { runuser -u hcadb -- env HOME=/var/lib/hcadb "${HC_ADB:-adb}" "$@"; }
+# setpriv, not runuser: no PAM session lines flooding the journal on every adb call.
+adb() { setpriv --reuid=hcadb --regid=hcadb --init-groups env HOME=/var/lib/hcadb "${HC_ADB:-adb}" "$@"; }
 devices=$(adb devices 2>/dev/null | tail -n +2 || true)
 copied=0
 while read -r serial _; do
