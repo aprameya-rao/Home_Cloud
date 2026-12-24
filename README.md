@@ -189,20 +189,11 @@ It installs `adb` and `socat`, creates the service user `hcadb`, the service `hc
    termux-setup-storage
    ```
    Afterwards forget the Wi-Fi network (Settings → Wi-Fi) and leave mobile data off.
-6. **Agent:** copy the code and the phone template from the Dell:
+6. **Agent:** on the Dell, push the agent with a filled-in config (name, port and the enrollment token from `deploy/.env`, never printed):
    ```bash
-   cp -r ~/homecloud/node-agent /tmp/ && sudo -u hcadb adb -s SERIAL push /tmp/node-agent /sdcard/Download/node-agent && rm -rf /tmp/node-agent
+   deploy/phones/push-agent.sh SERIAL hc-phone-m31 8701       # second phone: hc-phone-v25 8702
    ```
-   (`hcadb` can't read your home folder, hence the copy via `/tmp`.)
-   In Termux:
-   ```sh
-   cp -r /sdcard/Download/node-agent ~/hc-node-agent && rm -rf /sdcard/Download/node-agent
-   mkdir -p ~/.config/hc-node-agent
-   cp ~/hc-node-agent/deploy/termux/agent.env.phone ~/.config/hc-node-agent/agent.env
-   chmod 600 ~/.config/hc-node-agent/agent.env
-   nano ~/.config/hc-node-agent/agent.env      # set HC_NODE_NAME, HC_NODE_ENROLL_TOKEN, port 8701 or 8702
-   ```
-   The enrollment token is `HC_NODE_ENROLL_TOKEN` in `~/homecloud/deploy/.env` on the Dell.
+   Then in Termux: `sh /sdcard/Download/hc-setup/setup.sh`. It installs the agent in `~/hc-node-agent`, the config in `~/.config/hc-node-agent/agent.env` (mode 600) and the Termux:Boot script, then deletes the pushed copy. Re-run both to update the agent later.
 7. **Register the phone on the Dell** with the same port:
    ```bash
    echo "SERIAL 8701" | sudo tee -a /etc/homecloud/phones.conf     # second phone: 8702 (ports 8701-8799, unique)
@@ -212,8 +203,7 @@ It installs `adb` and `socat`, creates the service user `hcadb`, the service `hc
 8. **Test, then start on boot** (in Termux):
    ```sh
    cd ~/hc-node-agent && python -m hc_node_agent --env-file ~/.config/hc-node-agent/agent.env   # foreground test; Ctrl-C when the node shows online
-   mkdir -p ~/.termux/boot && cp ~/hc-node-agent/deploy/termux/start-hc-node-agent.sh ~/.termux/boot/
-   chmod 700 ~/.termux/boot/start-hc-node-agent.sh && ~/.termux/boot/start-hc-node-agent.sh
+   ~/.termux/boot/start-hc-node-agent.sh                       # start in the background (setup.sh installed it)
    ```
 9. **Keep Android from killing it** (after Termux is installed), on the Dell:
    ```bash
