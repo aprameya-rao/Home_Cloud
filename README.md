@@ -240,7 +240,20 @@ The complete list, with defaults, is `Settings` in `backend/app/config.py` (serv
 
 ## 5. Operations
 
-- **Database backup:** `deploy/scripts/backup-db.sh [dir]` writes a compressed `pg_dump` (keeps 14). Schedule it with cron and copy `deploy/.env` somewhere safe.
+- **Nightly database backup:** the database is the catalogue (names, folders, which phone holds which copy); without it the stored blobs are unnamed. Install once on the Dell:
+  ```bash
+  sudo bash deploy/scripts/install-backup-timer.sh
+  sudo systemctl start hc-db-backup && sudo journalctl -u hc-db-backup -n 20 --no-pager   # test run
+  ```
+  Every night at ~03:00 (or at the next boot if the Dell was off) it writes `/var/backups/homecloud/homecloud-db-<UTC time>.sql.gz` (keeps 14) and copies it to each connected phone in `/sdcard/HomeCloud-db-backups` (keeps 7), so a copy survives the SSD. A missing phone only logs a warning. Check: `systemctl list-timers hc-db-backup.timer` and `sudo ls -l /var/backups/homecloud`. Also keep a copy of `deploy/.env` somewhere safe.
+- **Restore the database** (replaces the current catalogue with the dump):
+  ```bash
+  cd ~/homecloud; DC="sudo docker compose -f deploy/compose.yaml --env-file deploy/.env"
+  $DC stop backend worker
+  sudo gunzip -c /var/backups/homecloud/homecloud-db-<time>.sql.gz | $DC exec -T postgres psql -q -v ON_ERROR_STOP=1 -U homecloud -d homecloud
+  $DC start backend worker
+  ```
+  From a phone copy: `sudo -u hcadb adb -s SERIAL pull /sdcard/HomeCloud-db-backups/homecloud-db-<time>.sql.gz /tmp/` first. Files uploaded after the dump are not in it.
 - **Logs:** `docker compose -f deploy/compose.yaml --env-file deploy/.env logs -f backend worker`.
 - **Nodes:** *Revoke* on the Nodes page blocks a phone until an admin *Approves* it again.
 - **Access:** LAN only, plain HTTP. Never port-forward on the router; use a VPN (Tailscale/WireGuard) for remote access.
@@ -258,4 +271,4 @@ python3 tests/e2e/run_e2e.py             # against the Multipass rehearsal
 
 ## Known limitations
 
-No off-site backups yet (only local database dumps), no monitoring or alerts, no HTTPS, a single admin account. The ADB bridge was rehearsed with SSH tunnels standing in for ADB; it has not yet run with real phones.
+No off-site backups of file contents yet (nightly database dumps go to the Dell and the phones), no monitoring or alerts, no HTTPS, a single admin account. The ADB bridge was rehearsed with SSH tunnels standing in for ADB; it has not yet run with real phones.
