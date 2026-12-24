@@ -29,10 +29,11 @@ file="$stage/$(basename "$latest")"
 
 # Same HOME as the bridge service, so a (re)started ADB server uses the phones' authorised key.
 # setpriv, not runuser: no PAM session lines flooding the journal on every adb call.
-adb() { setpriv --reuid=hcadb --regid=hcadb --init-groups env HOME=/var/lib/hcadb "${HC_ADB:-adb}" "$@"; }
+adb() { setpriv --reuid=hcadb --regid=hcadb --init-groups env HOME=/var/lib/hcadb "${HC_ADB:-adb}" "$@" </dev/null; }
 devices=$(adb devices 2>/dev/null | tail -n +2 || true)
 copied=0
-while read -r serial _; do
+# The list is read on fd 3: `adb shell` reads stdin and would swallow the remaining phones.
+while read -r serial _ <&3; do
   [[ "$serial" =~ ^[A-Za-z0-9._:-]+$ ]] || continue
   state=$(awk -v s="$serial" '$1 == s { print $2 }' <<<"$devices")
   if [[ "$state" != device ]]; then
@@ -47,5 +48,5 @@ while read -r serial _; do
   else
     echo "WARNING: copy to phone $serial failed"
   fi
-done < <(sed -e 's/#.*//' "$conf" | awk 'NF >= 2')
+done 3< <(sed -e 's/#.*//' "$conf" | awk 'NF >= 2')
 echo "phone copies: $copied"
