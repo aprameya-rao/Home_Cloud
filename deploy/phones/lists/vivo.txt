@@ -9,14 +9,13 @@ com.vivo.space                                # vivo community
 com.vivo.easyshare                            # EasyShare
 com.vivo.Tips                                 # Tips
 com.vivo.hiboard                              # Jovi Home (-1 screen feed)
-com.android.bbkmusic                          # i Music
 com.vivo.apprecommend                         # app recommendations (ads)
 com.vivo.magazine                             # lock screen magazine (ads)
-com.vivo.website                              # vivo.com shortcut
 com.vivo.game                                 # vivo Game Center
 com.vivo.gamecube                             # Game Cube
 com.yozo.vivo.office                          # Yozo Office
 com.vivo.unionpay                             # vivo Wallet / UnionPay
 com.vivo.tws.vivotws                          # vivo TWS earbuds app
-com.bbk.cloud                                 # vivo Cloud
 com.android.browser                           # second vivo browser (Chrome and WebView stay)
+# Protected by vivo on Funtouch 15 (neither removable nor disableable without root):
+# com.android.bbkmusic (i Music), com.bbk.cloud (vivo Cloud), com.vivo.website.

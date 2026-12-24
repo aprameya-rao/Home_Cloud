@@ -77,7 +77,8 @@ case "$cmd" in
       elif out=$(sh_ pm disable-user --user 0 "$p" 2>&1) && [[ "$out" == *disabled* ]]; then
         echo "disabled $p" | tee -a "$log"
       else
-        echo "FAILED $p: ${out//$'\n'/ }" | tee -a "$log"
+        reason=${out%%$'\n'*}; reason=${reason%%     at *}   # first line only, no Java stack trace
+        echo "FAILED $p: ${reason:0:160}" | tee -a "$log"
       fi
     done
     echo "log: $log  (undo: $0 $serial restore $log)"
