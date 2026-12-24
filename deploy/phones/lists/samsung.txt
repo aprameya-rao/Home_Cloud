@@ -34,3 +34,9 @@ com.samsung.android.spay                      # Samsung Pay
 com.samsung.android.spaymini                  # Samsung Pay Mini (India)
 com.samsung.android.samsungpass               # Samsung Pass
 com.samsung.android.samsungpassautofill       # Samsung Pass autofill
+com.aura.oobe.samsung                         # AppCloud (pushes app installs)
+com.mygalaxy                                  # My Galaxy (offers/ads)
+com.samsung.ecomm.global.in                   # Samsung Shop (India)
+com.opera.max.oem                             # Samsung Max / Opera Max data saver
+com.hiya.star                                 # Hiya caller-ID service (Smart Call)
+com.samsung.android.app.watchmanagerstub      # Galaxy Wearable stub

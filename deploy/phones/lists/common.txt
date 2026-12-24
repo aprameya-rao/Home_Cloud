@@ -41,5 +41,11 @@ in.mohalla.sharechat                          # ShareChat
 com.eterno.shortvideos                        # Josh
 com.eterno                                    # Dailyhunt
 com.mxtech.videoplayer.ad                     # MX Player
+com.king.candycrushsaga                       # Candy Crush Saga
+com.block.juggle                              # Block Blast (preinstalled game)
+com.byjus.thelearningapp                      # BYJU'S
+in.zestmoney.android.zestlife                 # ZestMoney
+com.google.android.projection.gearhead        # Android Auto
+com.google.ar.core                            # Google Play Services for AR
 # Kept on purpose: com.android.chrome / com.google.android.webview (web views),
 # com.google.android.apps.messaging (SMS), Play Store and Play services.

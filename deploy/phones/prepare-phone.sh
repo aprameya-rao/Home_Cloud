@@ -12,6 +12,7 @@
 # `pm uninstall --user 0` only hides an app for the phone's user, and `restore` (or a factory reset)
 # brings it back. Every change is written to a log file in the current directory.
 set -euo pipefail
+export LC_ALL=C   # sort and comm must agree on order (locale collation broke comm on the Dell)
 
 here="$(cd "$(dirname "$0")" && pwd)"
 serial=${1:-}; cmd=${2:-}
