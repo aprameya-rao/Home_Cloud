@@ -21,7 +21,7 @@ A self-hosted home cloud. A Linux server (a Dell laptop running Ubuntu Server) h
 | `backend/` | FastAPI API and replication worker (Python 3.13, uv, SQLAlchemy, Alembic) |
 | `frontend/` | Next.js dashboard: Overview, Files, HDD, Nodes, Trash |
 | `node-agent/` | Storage node agent (stdlib-only Python 3.11+); systemd and Termux launchers in `node-agent/deploy/` |
-| `deploy/` | Docker Compose stack (Caddy, frontend, backend, worker, PostgreSQL, SeaweedFS), scripts, and `adb-bridge/` (Dell service linking the phones over USB) |
+| `deploy/` | Docker Compose stack (Caddy, frontend, backend, worker, PostgreSQL, SeaweedFS), scripts, `adb-bridge/` (Dell service linking the phones over USB) and `phones/` (phone check, debloat, background settings) |
 | `infra/multipass/` | cloud-init and scripts for a local rehearsal on a Mac (3 Ubuntu VMs) |
 | `tests/e2e/` | End-to-end test against a running deployment |
 
@@ -148,7 +148,7 @@ Open `http://<dell-ip>` (or `http://hc-primary.local`) and log in as `admin`.
 
 ## 3. Phones as storage nodes (USB + ADB)
 
-Target phones: Samsung Galaxy M31 and vivo V50, on **stock Android, debloated, no root** (the V50's bootloader can't be unlocked; Ubuntu Touch on the M31 is only an unofficial alpha). Each phone stays plugged into the Dell (powered USB hub). All HomeCloud traffic goes through the USB cable via ADB; the phones only need Wi-Fi once, to install Termux packages.
+Target phones: **Samsung Galaxy M31 (SM-M315F**, Exynos 9611, Android 12) and **vivo V25 5G (V2202**, Dimensity 900, Android 12 → 15), on **stock Android, debloated, no root**. vivo bootloaders can't be unlocked and Ubuntu Touch on the M31 is only an unofficial alpha, so both stay on Android. Each phone stays plugged into the Dell (powered USB hub). All HomeCloud traffic goes through the USB cable via ADB; the phones only need Wi-Fi once, to install Termux packages.
 
 Security note: the ADB server on the Dell (localhost:5037) gives any local user a shell on the phones, and `adb reverse` exposes the Dell's port 80 to apps on the phone. Fine for a single-admin Dell and debloated phones with no other apps.
 
@@ -166,21 +166,20 @@ It installs `adb` and `socat`, creates the service user `hcadb`, the service `hc
 
 ### 3.2 Prepare each phone (one at a time)
 1. **Back up** anything personal, then **factory reset**. Skip Google/Samsung account sign-in where possible. Then: **Screen lock = None** (Termux:Boot only starts the agent after the first unlock, so a locked phone that rebooted would stay offline), and turn off automatic system updates / scheduled auto-restart.
-2. **Developer options:** Samsung: Settings → About phone → Software information → tap *Build number* 7 times. vivo: Settings → About phone → tap *Software version* 7 times. Then in Developer options: **USB debugging** on, **Disable adb authorization timeout** on (if present). vivo (Android 15): also **Disable child process restrictions** on.
+2. **Developer options:** Samsung: Settings → About phone → Software information → tap *Build number* 7 times. vivo: Settings → About phone → tap *Software version* 7 times. Then in Developer options: **USB debugging** on, **Disable adb authorization timeout** on (if present). On Android 14+ (the V25 after updates): also **Disable child process restrictions** on.
 3. Plug the phone into the Dell, unlock it, tap **"Always allow from this computer"**, then on the Dell:
    ```bash
    sudo -u hcadb adb devices          # shows SERIAL  device
    ```
-4. **Debloat** (reversible; package lists per model are prepared separately):
+4. **Check and debloat** with `deploy/phones/prepare-phone.sh` (run on the Dell, from `~/homecloud`):
    ```bash
-   sudo -u hcadb adb -s SERIAL shell pm uninstall --user 0 <package>          # remove for the user
-   sudo -u hcadb adb -s SERIAL shell cmd package install-existing <package>   # undo
+   deploy/phones/prepare-phone.sh SERIAL info               # model, Android version, battery, storage
+   deploy/phones/prepare-phone.sh SERIAL save-packages      # full app list → file (send it for review to extend the lists)
+   deploy/phones/prepare-phone.sh SERIAL debloat            # dry run: what would be removed
+   deploy/phones/prepare-phone.sh SERIAL debloat --apply    # remove (falls back to "disable" where vivo refuses); writes a log
+   deploy/phones/prepare-phone.sh SERIAL restore phone-SERIAL-debloat-<time>.log   # undo
    ```
-   If `pm uninstall` fails with `DELETE_FAILED_USER_RESTRICTED` (seen on vivo), use `pm disable-user --user 0 <package>` instead. Install no other apps: node data lives on shared storage.
-   Galaxy M31 (Android 12) only: stop Android killing Termux's background processes (the "phantom process" limit):
-   ```bash
-   sudo -u hcadb adb -s SERIAL shell "device_config set_sync_disabled_for_tests persistent; device_config put activity_manager max_phantom_processes 2147483647"
-   ```
+   The lists (`deploy/phones/lists/`) are conservative: Google/third-party apps plus optional Samsung/vivo apps only; launcher, settings, phone, SMS, camera, Play services and vivo iManager are never touched. Removal is for the phone's user only (a factory reset or `restore` brings everything back). Install no other apps: node data lives on shared storage.
 5. **Termux:** install **Termux** and **Termux:Boot** from F-Droid (not the Play Store), e.g. download the two APKs into `/tmp` on the Dell and `sudo -u hcadb adb -s SERIAL install /tmp/<file>.apk` (confirm on the phone screen if asked). Open Termux:Boot once. Connect Wi-Fi temporarily, then in Termux:
    ```sh
    pkg update && pkg upgrade && pkg install python nano
@@ -213,7 +212,11 @@ It installs `adb` and `socat`, creates the service user `hcadb`, the service `hc
    mkdir -p ~/.termux/boot && cp ~/hc-node-agent/deploy/termux/start-hc-node-agent.sh ~/.termux/boot/
    chmod 700 ~/.termux/boot/start-hc-node-agent.sh && ~/.termux/boot/start-hc-node-agent.sh
    ```
-9. **Keep Android from killing it:** battery → *Unrestricted* for Termux and Termux:Boot. Samsung: remove Termux from sleeping / deep-sleeping apps. vivo: allow background power use and *Auto-start* for both. Set a charge limit (Samsung *Protect battery* 85%).
+9. **Keep Android from killing it** (after Termux is installed), on the Dell:
+   ```bash
+   deploy/phones/prepare-phone.sh SERIAL background
+   ```
+   It turns off battery optimisation for Termux and Termux:Boot, allows background running, lifts Android 12/13's "phantom process" limit (Android 14+: it tells you to use the Developer option from step 2), and prints the remaining Samsung/vivo settings to tap: Samsung: remove Termux from Sleeping / Deep sleeping apps. vivo: Background power consumption → Allow, iManager → Auto-start on. Set a charge limit if offered (Samsung *Protect battery* 85%).
 
 The phone appears on the dashboard's **Nodes** page; it is marked offline after ~30 s without heartbeats. Then run `tests/e2e/smoke_prod.py` (section 2.3). To update the agent: push the new `node-agent/`, replace `~/hc-node-agent`, and run `pkill -f hc_node_agent` (the boot script restarts it).
 

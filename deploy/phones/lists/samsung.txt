@@ -1,0 +1,36 @@
+# Samsung (One UI 4.x, Galaxy M31 SM-M315F). Optional Samsung apps only; nothing the system,
+# launcher, settings, phone, SMS, camera or Knox framework depends on.
+com.samsung.android.bixby.agent               # Bixby Voice
+com.samsung.android.bixby.wakeup              # Bixby wake-up
+com.samsung.android.bixbyvision.framework     # Bixby Vision framework
+com.samsung.android.visionintelligence        # Bixby Vision
+com.samsung.systemui.bixby2                   # Bixby routines UI hook
+com.samsung.android.app.spage                 # Samsung Free / Bixby Home
+com.samsung.android.app.tips                  # Tips
+com.samsung.android.voc                       # Samsung Members
+com.samsung.android.game.gamehome             # Game Launcher
+com.samsung.android.game.gametools            # Game Tools
+com.samsung.android.arzone                    # AR Zone
+com.samsung.android.aremoji                   # AR Emoji
+com.samsung.android.aremojieditor             # AR Emoji editor
+com.samsung.android.ardrawing                 # AR Doodle
+com.samsung.android.livestickers              # Live stickers
+com.samsung.android.stickercenter             # Sticker center
+com.sec.android.app.sbrowser                  # Samsung Internet
+com.samsung.android.kidsinstaller             # Kids
+com.samsung.android.app.watchmanagerstub      # Galaxy Wearable stub
+com.samsung.android.mateagent                 # Galaxy Friends
+com.samsung.android.oneconnect                # SmartThings
+com.samsung.android.forest                    # Samsung Digital Wellbeing
+com.samsung.android.themestore                # Galaxy Themes
+com.sec.android.app.samsungapps               # Galaxy Store
+com.sec.android.easyMover                     # Smart Switch
+com.samsung.android.smartswitchassistant      # Smart Switch agent
+com.samsung.android.scloud                    # Samsung Cloud
+com.samsung.android.email.provider            # Samsung Email
+com.samsung.android.app.notes                 # Samsung Notes
+com.sec.android.app.voicenote                 # Voice Recorder
+com.samsung.android.spay                      # Samsung Pay
+com.samsung.android.spaymini                  # Samsung Pay Mini (India)
+com.samsung.android.samsungpass               # Samsung Pass
+com.samsung.android.samsungpassautofill       # Samsung Pass autofill

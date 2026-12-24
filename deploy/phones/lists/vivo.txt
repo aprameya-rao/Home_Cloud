@@ -1,0 +1,10 @@
+# vivo (Funtouch OS, vivo V25 5G V2202). Deliberately short: vivo package names vary by
+# region and version. Run `save-packages` and review the full list before adding more.
+# Never remove com.iqoo.secure (iManager: background/auto-start permissions).
+com.vivo.browser                              # vivo Browser
+com.vivo.appstore                             # V-Appstore
+com.vivo.space                                # vivo community
+com.vivo.easyshare                            # EasyShare
+com.vivo.Tips                                 # Tips
+com.vivo.hiboard                              # Jovi Home (-1 screen feed)
+com.android.bbkmusic                          # i Music
